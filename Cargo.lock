@@ -420,7 +420,7 @@ dependencies = [
  "cdk-common",
  "ciborium",
  "infer",
- "nostr 0.45.7",
+ "nostr 0.45.8",
  "rand 0.8.8",
  "reqwest 0.13.5",
  "secp256k1 0.29.100",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "bcr-ebill-api"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -457,7 +457,7 @@ dependencies = [
  "miniscript",
  "mockall",
  "mockito",
- "nostr 0.45.7",
+ "nostr 0.45.8",
  "rand 0.10.4",
  "reqwest 0.13.5",
  "serde",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "bcr-ebill-core"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "ammonia",
  "bcr-common",
@@ -484,7 +484,7 @@ dependencies = [
  "email_address",
  "log",
  "miniscript",
- "nostr 0.45.7",
+ "nostr 0.45.8",
  "once_cell",
  "rstest",
  "rust_decimal",
@@ -500,7 +500,7 @@ dependencies = [
 
 [[package]]
 name = "bcr-ebill-persistence"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -510,7 +510,7 @@ dependencies = [
  "borsh",
  "futures",
  "log",
- "nostr 0.45.7",
+ "nostr 0.45.8",
  "serde",
  "serde_json",
  "sqlx",
@@ -524,7 +524,7 @@ dependencies = [
 
 [[package]]
 name = "bcr-ebill-transport"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "async-broadcast",
  "async-trait",
@@ -537,7 +537,7 @@ dependencies = [
  "futures",
  "log",
  "mockall",
- "nostr 0.45.7",
+ "nostr 0.45.8",
  "nostr-relay-builder",
  "nostr-sdk",
  "reqwest 0.13.5",
@@ -552,7 +552,7 @@ dependencies = [
 
 [[package]]
 name = "bcr_ebill_flutter_ffi"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "android_logger",
  "anyhow",
@@ -570,7 +570,7 @@ dependencies = [
  "flutter_rust_bridge",
  "libc",
  "log",
- "nostr 0.45.7",
+ "nostr 0.45.8",
  "once_cell",
  "rustls",
  "time",
@@ -2722,9 +2722,9 @@ dependencies = [
 
 [[package]]
 name = "libsqlite3-sys"
-version = "0.37.0"
+version = "0.39.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1f111c8c41e7c61a49cd34e44c7619462967221a6443b0ec299e0ac30cfb9b1"
+checksum = "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3"
 dependencies = [
  "cc",
  "pkg-config",
@@ -3020,9 +3020,9 @@ dependencies = [
 
 [[package]]
 name = "nostr"
-version = "0.45.7"
+version = "0.45.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7a55567533eb00df5a6e2855f229e2092f593ab67c97aff7521fdfe55cf0383"
+checksum = "a13aa55e808f976a14a1777952438e40f1d12b42c0f080ba03733be9e6d0f795"
 dependencies = [
  "base64 0.22.1",
  "bech32 0.12.0",
@@ -3060,7 +3060,7 @@ version = "0.45.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "309950383c9854ca413d195705400e78b1376aedc48f3256754a86c609c047e8"
 dependencies = [
- "nostr 0.45.7",
+ "nostr 0.45.8",
  "opaquerr",
 ]
 
@@ -3070,7 +3070,7 @@ version = "0.45.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ea822fd48ff6b84b81ddf84169e6edf1dc0bc9b312c8e41685b2278debaac3d"
 dependencies = [
- "nostr 0.45.7",
+ "nostr 0.45.8",
  "opaquerr",
 ]
 
@@ -3093,9 +3093,9 @@ dependencies = [
 
 [[package]]
 name = "nostr-sdk"
-version = "0.45.6"
+version = "0.45.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6241efa2469244b0c40ad9b32172d07e363a537cb822d3d5ba8c3a78e2829746"
+checksum = "ffe41c8d0f3eb4f29cca139aa7901ac9ca0453bcb994d4f9613f0f774ce867c6"
 dependencies = [
  "async-utility",
  "async-wsocket 0.17.0",
@@ -3103,7 +3103,7 @@ dependencies = [
  "futures",
  "lru 0.18.5",
  "negentropy",
- "nostr 0.45.7",
+ "nostr 0.45.8",
  "nostr-database 0.45.2",
  "nostr-gossip",
  "opaquerr",
@@ -4720,7 +4720,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

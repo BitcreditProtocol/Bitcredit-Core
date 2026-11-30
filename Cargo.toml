@@ -1,5 +1,5 @@
 [workspace.package]
-version = "0.6.1"
+version = "0.6.2"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/BitcreditProtocol/Bitcredit-Core"
@@ -42,8 +42,8 @@ uuid = { version = "1", default-features = false, features = ["v4", "js"] }
 bitcoin = { version = "0.32.7", default-features = false, features = ["serde"] }
 bip39 = { version = "3", features = ["rand"] }
 ecies = { version = "0.2", default-features = false, features = ["pure"] }
-nostr = { version = "0.45", features = ["nip59"] }
-nostr-sdk = { version = "0.45" }
+nostr = { version = "0.45.8", features = ["nip59"] }
+nostr-sdk = { version = "0.45.7" }
 async-broadcast = "0.7.2"
 rstest = "0.28"
 reqwest = { version = "0.13", default-features = false }
