@@ -1,3 +1,7 @@
+# 0.6.2
+
+* Dependency upgrades
+
 # 0.6.1
 
 * Fixes for Nostr propagation
