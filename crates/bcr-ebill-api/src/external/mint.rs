@@ -1,6 +1,8 @@
 use async_trait::async_trait;
 use bcr_common::cashu::{self, State, nut01 as cdk01, nut02 as cdk02};
-use bcr_common::client::mint::Client as ExternalMintClient;
+use bcr_common::client::mint::{
+    BRError, Client as ExternalMintClient, Error as ExternalMintError, RNFError, SUError,
+};
 use bcr_common::core::NodeId;
 use bcr_common::core::{BillId, keys::to_fee_and_amounts};
 use bcr_common::ecash::{self, ProofsMethods};
@@ -13,6 +15,7 @@ use bcr_ebill_core::{
 };
 use bitcoin::hashes::{Hash, sha256};
 use bitcoin::secp256k1::rand::{prelude::SliceRandom, thread_rng};
+use serde_json::Value;
 use std::ops::Deref;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -64,21 +67,13 @@ pub enum Error {
     /// an error constructing proofs from minting
     #[error("External Mint ProofConstruction Error")]
     ProofConstruction,
-    /// an error minting
-    #[error("External Mint Minting Error")]
-    Minting,
-    /// all errors originating from the quote client
-    #[error("External Mint Quote Client Error")]
-    QuoteClient,
-    /// all errors originating from the key client
-    #[error("External Mint Key Client Error")]
-    KeyClient,
-    /// all errors originating from the swap client
-    #[error("External Mint Swap Client Error")]
-    SwapClient,
-    /// all errors originating from the clowder client
-    #[error("External Mint Clowder Client Error")]
-    ClowderClient,
+    #[error("{operation}: {message}")]
+    MintClient {
+        operation: &'static str,
+        message: String,
+        #[source]
+        source: ExternalMintError,
+    },
     /// all errors originating from an invalid payment address in a mint request to pay
     #[error("External Mint Request To Pay Payment Address Error")]
     InvalidMintRequestToPayPaymentAddress,
@@ -197,7 +192,7 @@ impl MintClientApi for MintClient {
             .await
             .map_err(|e| {
                 log::error!("Error getting keyset info from {mint_url}: {e}");
-                Error::KeyClient
+                Error::mint_client("Could not retrieve mint keyset info", e)
             })?;
 
         let ys = token
@@ -208,7 +203,7 @@ impl MintClientApi for MintClient {
 
         let proof_states = self.client(mint_url)?.check_state(ys).await.map_err(|e| {
             log::error!("Error checking if proofs are spent at {mint_url}: {e}");
-            Error::SwapClient
+            Error::mint_client("Could not check token status", e)
         })?;
         // all proofs have to be spent
         let proofs_spent = proof_states
@@ -239,7 +234,7 @@ impl MintClientApi for MintClient {
             .await
             .map_err(|e| {
                 log::error!("Error getting mint clowder info on mint {mint_url}: {e}");
-                Error::ClowderClient
+                Error::mint_client("Could not get mint info", e)
             })?
             .node_id;
         let clowder_node_id =
@@ -250,7 +245,7 @@ impl MintClientApi for MintClient {
             .await
             .map_err(|e| {
                 log::error!("Error getting keyset info from {mint_url}: {e}");
-                Error::Minting
+                Error::mint_client("Could not retrieve keyset info", e)
             })?
             .unit;
 
@@ -261,7 +256,7 @@ impl MintClientApi for MintClient {
             .await
             .map_err(|e| {
                 log::error!("Error minting at mint {mint_url}: {e}");
-                Error::Minting
+                Error::mint_client("Could not mint bill", e)
             })?;
 
         // create proofs
@@ -297,7 +292,7 @@ impl MintClientApi for MintClient {
             .await
             .map_err(|e| {
                 log::error!("Error getting keyset info at mint {mint_url}: {e}");
-                Error::KeyClient
+                Error::mint_client("Could not retrieve mint keys", e)
             })?;
         Ok(keyset)
     }
@@ -319,7 +314,7 @@ impl MintClientApi for MintClient {
             .await
             .map_err(|e| {
                 log::error!("Error enquiring to mint {mint_url}: {e}");
-                Error::QuoteClient
+                Error::mint_client("Could not request mint quote", e)
             })?;
         Ok(mint_request_id)
     }
@@ -335,7 +330,7 @@ impl MintClientApi for MintClient {
             .await
             .map_err(|e| {
                 log::error!("Error looking up request on mint {mint_url}: {e}");
-                Error::QuoteClient
+                Error::mint_client("Could not retrieve mint quote", e)
             })?;
         Ok(reply.into())
     }
@@ -353,7 +348,7 @@ impl MintClientApi for MintClient {
                     .await
                     .map_err(|e| {
                         log::error!("Error accepting request on mint {mint_url}: {e}");
-                        Error::QuoteClient
+                        Error::mint_client("Could not accept mint quote", e)
                     })?;
             }
             ResolveMintOffer::Reject => {
@@ -362,7 +357,7 @@ impl MintClientApi for MintClient {
                     .await
                     .map_err(|e| {
                         log::error!("Error rejecting request on mint {mint_url}: {e}");
-                        Error::QuoteClient
+                        Error::mint_client("Could not reject mint quote", e)
                     })?;
             }
         };
@@ -375,7 +370,7 @@ impl MintClientApi for MintClient {
             .await
             .map_err(|e| {
                 log::error!("Error cancelling request on mint {mint_url}: {e}");
-                Error::QuoteClient
+                Error::mint_client("Could not cancel mint quote", e)
             })?;
         Ok(())
     }
@@ -390,11 +385,11 @@ impl MintClientApi for MintClient {
     ) -> Result<()> {
         let mint_info = self.client(mint_url)?.get_info().await.map_err(|e| {
             log::error!("Error getting mint clowder info on mint {mint_url}: {e}");
-            Error::ClowderClient
+            Error::mint_client("Could not get mint info", e)
         })?;
         let betas = self.client(mint_url)?.get_betas().await.map_err(|e| {
             log::error!("Error getting betas on mint {mint_url}: {e}");
-            Error::ClowderClient
+            Error::mint_client("Could not get mint betas", e)
         })?;
         let Some(random_beta) = betas.mints.choose(&mut thread_rng()) else {
             return Err(Error::NoBetas.into());
@@ -412,7 +407,7 @@ impl MintClientApi for MintClient {
             .await
             .map_err(|e| {
                 log::error!("Error deriving payment address on mint {beta_url}: {e}");
-                Error::ClowderClient
+                Error::mint_client("Could not derive payment address", e)
             })?;
 
         if address_to_validate != &derived_payment_address_from_beta.payment_address {
@@ -565,5 +560,93 @@ fn map_shared_bill(
         hash: bill_to_share.hash.to_string(),
         signature: bill_to_share.signature.to_string(),
         receiver: bill_to_share.receiver.into(),
+    }
+}
+
+impl Error {
+    pub fn mint_client(operation: &'static str, source: ExternalMintError) -> Self {
+        Self::MintClient {
+            operation,
+            message: parse_mint_error(&source),
+            source,
+        }
+    }
+}
+
+fn parse_mint_error(error: &ExternalMintError) -> String {
+    match error {
+        ExternalMintError::ResourceNotFound(error) => match error {
+            RNFError::KeysetId(_) => "The requested keyset was not found.".into(),
+            RNFError::Quote(value) => {
+                parse_error_value(value, "The requested quote was not found.")
+            }
+            RNFError::Treasury(value) | RNFError::Clowder(value) => {
+                parse_error_value(value, "The requested resource was not found.")
+            }
+            RNFError::Generic(_) | RNFError::Unknown => {
+                "The requested resource was not found.".into()
+            }
+        },
+        ExternalMintError::InvalidRequest(error) => match error {
+            BRError::CommitmentMismatch => "The commitment does not match the request.".into(),
+            BRError::Generic(message) => {
+                message_or_fallback(message, "The mint rejected the request.")
+            }
+            BRError::Quote(value) | BRError::Treasury(value) | BRError::Clowder(value) => {
+                parse_error_value(value, "The mint rejected the request.")
+            }
+            BRError::Unknown => "The mint rejected the request.".into(),
+        },
+        ExternalMintError::ServiceUnavailable(error) => match error {
+            SUError::MeltOpSuspended(_) => "Melt operations are temporarily suspended.".into(),
+            SUError::Core(value) | SUError::Quote(value) | SUError::Clowder(value) => {
+                parse_error_value(value, "The mint is temporarily unavailable.")
+            }
+            SUError::Unknown => "The mint is temporarily unavailable.".into(),
+        },
+        ExternalMintError::Reqwest(error) => {
+            if error.is_timeout() {
+                return "The mint did not respond in time.".into();
+            }
+            if error.is_connect() {
+                return "Could not connect to the mint.".into();
+            }
+            if error.is_decode() {
+                return "The mint returned an invalid response.".into();
+            }
+            if let Some(status) = error.status() {
+                return format!("The mint returned an HTTP error ({}).", status.as_u16());
+            }
+            "Communication with the mint failed.".into()
+        }
+        ExternalMintError::Internal(_) => "The mint encountered an internal error.".into(),
+        ExternalMintError::BorshSign(_) => "Could not sign the mint request.".into(),
+        ExternalMintError::Cdk20(_) => "Could not prepare or verify the mint request.".into(),
+        ExternalMintError::ProtestOutcome(_) => {
+            "Could not process the mint's protest response.".into()
+        }
+    }
+}
+
+fn parse_error_value(value: &Value, fallback: &str) -> String {
+    let message = value
+        .as_str()
+        .or_else(|| {
+            ["message", "detail", "reason", "error"]
+                .iter()
+                .filter_map(|key| value.get(*key).and_then(Value::as_str))
+                .find(|message| !message.trim().is_empty())
+        })
+        .or_else(|| value.pointer("/error/message").and_then(Value::as_str));
+    message_or_fallback(message.unwrap_or_default(), fallback)
+}
+
+fn message_or_fallback(message: &str, fallback: &str) -> String {
+    let message = message.trim();
+
+    if message.is_empty() {
+        fallback.to_owned()
+    } else {
+        message.to_owned()
     }
 }

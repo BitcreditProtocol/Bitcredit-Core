@@ -4338,7 +4338,14 @@ mod tests {
             .expect_validate_payment_address_from_mint()
             .once()
             .in_sequence(&mut sequence)
-            .returning(|_, _, _, _, _| Err(MintError::ClowderClient.into()));
+            .returning(|_, _, _, _, _| {
+                Err(MintError::MintClient {
+                    operation: "err",
+                    message: "err".to_string(),
+                    source: bcr_common::client::mint::Error::Internal("Clowder".to_string()),
+                }
+                .into())
+            });
 
         // Third selection: the mint confirms the address
         mint_client
@@ -4374,7 +4381,7 @@ mod tests {
         assert!(matches!(
             result,
             Err(Error::ExternalApi(ExternalError::ExternalMintApi(
-                MintError::ClowderClient,
+                MintError::MintClient { .. }
             ),)),
         ));
         // Once validation succeeds, B -> C wins
