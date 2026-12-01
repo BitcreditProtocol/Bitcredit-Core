@@ -96,10 +96,12 @@ from a normal shell in the repository root fills cargo's git cache, and the
 hook then builds. Opting in to precompiled binaries avoids the fetch on the
 targets listed above.
 
-`dart run <script>` in an app first runs the build hooks for the host
-platform, so it downloads the host binary (with the opt-in) or builds the Rust
-library locally; `dart run <package>:<executable>`, such as `build_runner`,
-runs no hooks.
+`dart run` first runs the build hooks of the program's dependency graph for
+the host platform. A script in an app, such as `dart run bin/tool.dart`,
+depends on `ebill_flutter_ffi` through the app, so it downloads the host binary
+(with the opt-in) or builds the Rust library locally. A package executable runs
+this hook only if that executable's package depends on `ebill_flutter_ffi`
+(`dart run build_runner` does not).
 
 The hook downloads the binary for the current crate hash and target from the
 `precompiled_<crate hash>` release, verifies its signature against the public
@@ -111,10 +113,15 @@ hook falls back to the local build. Binaries are built for Android API 24, iOS
 with a `minSdk` below 24 builds locally; for iOS and macOS, Flutter always asks
 for 15 and 13, so the binaries always match.
 
-The crate hash covers every file in every workspace crate's directory (with its
-path), the workspace `Cargo.toml`, `Cargo.lock` and `.cargo/config.toml`,
-`rust-toolchain.toml`, `precompiled_binaries.yaml` and those minimum versions,
-so any change that can alter the library selects a new release.
+The crate hash covers every file in every workspace crate's directory (path
+and exact bytes; a CRLF in UTF-8 text counts as LF, so a Windows checkout gets
+the same hash), the workspace `Cargo.toml`, `Cargo.lock` and
+`.cargo/config.toml`, `rust-toolchain.toml`, `precompiled_binaries.yaml` and
+those minimum versions. A change to any of these, such as a new migration file
+or a removed final newline, selects a new release, and a local build re-runs
+cargo. Other build inputs are not hashed: the NDK and Xcode versions and the
+hook's and release tool's own code. A change there alone keeps the crate hash,
+so apps keep getting the binaries already published for it.
 
 The binaries are built when a `v*` tag is pushed and published as a
 `precompiled_<crate hash>` prerelease of this repository. Pin the dependency
