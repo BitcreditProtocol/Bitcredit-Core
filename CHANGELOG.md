@@ -1,6 +1,7 @@
 # 0.6.2
 
 * Dependency upgrades
+* Add `catch_up_recent_private_events` to the `NostrConsumer` API to more regularly catch up on recent private events
 
 # 0.6.1
 

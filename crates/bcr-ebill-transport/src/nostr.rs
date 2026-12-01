@@ -1433,6 +1433,71 @@ impl NostrConsumer {
 
         Ok(tasks)
     }
+
+    /// Fetch and process one recent GiftWrap page per local identity and connected relay
+    /// Does not read or modify historical catch-up cursors.
+    /// Uses the same processing lock and event offsets as live consumer and catch-up
+    pub async fn catch_up_recent_private_events(&self, limit: usize) -> Result<()> {
+        if limit == 0 || limit > DM_BACKFILL_LIMIT {
+            return Err(Error::Message(format!(
+                "Recent private catch-up limit must be between 1 and {DM_BACKFILL_LIMIT}"
+            )));
+        }
+        let relays = connected_private_relays(self.client.as_ref()).await?;
+        if relays.is_empty() {
+            return Err(Error::Network(
+                "No connected relays for recent private catch-up".into(),
+            ));
+        }
+        let mut recipients = self.client.get_all_node_ids();
+        recipients.sort_by_key(|id| id.to_string());
+        let until = Timestamp::now().inner();
+        let mut stats = PrivateCatchupStats::default();
+        let mut first_error = None;
+        for recipient in &recipients {
+            for relay in &relays {
+                match fetch_private_page(self.client.as_ref(), relay, recipient, None, until, limit)
+                    .await
+                {
+                    Ok(page) => {
+                        stats.invalid += page.invalid;
+                        stats.merge(
+                            process_private_page(
+                                self.client.as_ref(),
+                                page.events,
+                                &self.offset_store,
+                                &self.event_handlers,
+                                self.dm_processing_lock.as_ref(),
+                            )
+                            .await,
+                        );
+                    }
+                    Err(e) => {
+                        warn!("Recent private catch-up failed for {recipient} on {relay}: {e}");
+                        if first_error.is_none() {
+                            first_error = Some(e);
+                        }
+                    }
+                }
+            }
+        }
+        if stats.processed > 0 {
+            info!(
+                "Recent private catch-up processed {} new events",
+                stats.processed
+            );
+        }
+        if let Some(e) = first_error {
+            return Err(e);
+        }
+        if stats.failed > 0 {
+            return Err(Error::Message(format!(
+                "Recent private catch-up failed to process {} events",
+                stats.failed
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// Determines which local identity should receive this event.
@@ -2047,7 +2112,9 @@ async fn catch_up_private_on_relay(
         relay,
         recipient,
         offsets,
-        |since, until| fetch_private_page(client, relay, recipient, since, until),
+        |since, until| {
+            fetch_private_page(client, relay, recipient, since, until, DM_CATCHUP_PAGE_SIZE)
+        },
         |events| process_private_page(client, events, offsets, handlers, lock),
     )
     .await
@@ -2184,9 +2251,10 @@ fn filter_private_page(
     recipient: &NodeId,
     since: Option<u64>,
     until: u64,
+    limit: usize,
 ) -> Result<PrivatePage> {
     let raw_len = events.len();
-    if raw_len > DM_CATCHUP_PAGE_SIZE {
+    if raw_len > limit {
         return Err(Error::Network(
             "Relay exceeded the requested private-event page size".into(),
         ));
@@ -2218,18 +2286,19 @@ fn filter_private_page(
     })
 }
 
-/// fetch a page of private dms for a given recipient
+/// Fetch a page of private DMs for a given recipient
 async fn fetch_private_page(
     client: &NostrClient,
     relay: &url::Url,
     recipient: &NodeId,
     since: Option<u64>,
     until: u64,
+    limit: usize,
 ) -> Result<PrivatePage> {
     let mut filter = Filter::new()
         .pubkey(recipient.npub())
         .kind(Kind::GiftWrap)
-        .limit(DM_CATCHUP_PAGE_SIZE)
+        .limit(limit)
         .until(nostr::types::Timestamp::from_secs(until));
     if let Some(since) = since {
         filter = filter.since(nostr::types::Timestamp::from_secs(since));
@@ -2241,7 +2310,7 @@ async fn fetch_private_page(
             DM_CATCHUP_QUERY_TIMEOUT.min(client.default_timeout),
         )
         .await?;
-    let page = filter_private_page(events, recipient, since, until)?;
+    let page = filter_private_page(events, recipient, since, until, limit)?;
     if page.invalid > 0 {
         warn!(
             "Relay {relay} returned {} invalid or mismatched GiftWrap events for {recipient}",
@@ -3246,6 +3315,125 @@ mod tests {
         assert_eq!(attempts.load(Ordering::SeqCst), 2);
     }
 
+    #[tokio::test]
+    async fn recent_private_catchup_retries_and_deduplicates() {
+        let relay = get_mock_relay().await;
+        let relay_url = url::Url::parse(&relay.url().await.to_string()).unwrap();
+        let sender_keys = BcrKeys::new();
+        let recipient_keys = BcrKeys::new();
+        let sender_id = NodeId::new(sender_keys.pub_key(), bitcoin::Network::Testnet);
+        let recipient_id = NodeId::new(recipient_keys.pub_key(), bitcoin::Network::Testnet);
+        let sender = NostrClient::new(
+            vec![(sender_id.clone(), sender_keys)],
+            vec![relay_url.clone()],
+            vec![],
+            Duration::from_secs(5),
+            None,
+            1,
+            None,
+        )
+        .await
+        .unwrap();
+        let receiver = NostrClient::new(
+            vec![(recipient_id.clone(), recipient_keys)],
+            vec![relay_url.clone()],
+            vec![],
+            Duration::from_secs(5),
+            None,
+            1,
+            None,
+        )
+        .await
+        .unwrap();
+        sender.connect().await.unwrap();
+        receiver.connect().await.unwrap();
+        let participant = BillParticipant::Anon(BillAnonParticipant {
+            node_id: recipient_id.clone(),
+            nostr_relays: vec![relay_url.clone()],
+        });
+        let prepared = sender
+            .prepare_private_event(
+                &sender_id,
+                &participant,
+                EventEnvelope {
+                    event_type: EventType::BillChainInvite,
+                    version: "1.0".into(),
+                    data: vec![1, 2, 3],
+                },
+            )
+            .await
+            .unwrap();
+        // Publish before starting any consumer task
+        sender
+            .send_signed_event_to_relay(&prepared.event, &relay_url)
+            .await
+            .unwrap();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let handler_attempts = attempts.clone();
+        let mut handler = MockNotificationHandlerApi::new();
+        handler
+            .expect_handles_event()
+            .returning(|kind| kind == &EventType::BillChainInvite);
+        // First processing fails, second succeeds
+        handler
+            .expect_handle_event()
+            .times(2)
+            .returning(move |_, _, _, _| {
+                if handler_attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Err(Error::Persistence("Temporary key storage failure".into()))
+                } else {
+                    Ok(())
+                }
+            });
+        let processed = Arc::new(AtomicBool::new(false));
+        let mut offsets = MockNostrEventOffsetStore::new();
+        let processed_for_read = processed.clone();
+        let expected_id = prepared.event.id.to_hex();
+        offsets
+            .expect_is_processed()
+            .withf(move |id| id == expected_id.as_str())
+            .times(3)
+            .returning(move |_| Ok(processed_for_read.load(Ordering::SeqCst)));
+        let processed_for_write = processed.clone();
+        let expected_id = prepared.event.id.to_hex();
+        // Only successful processing may save the offset
+        offsets
+            .expect_add_event()
+            .withf(move |offset| offset.success && offset.event_id == expected_id)
+            .once()
+            .returning(move |_| {
+                processed_for_write.store(true, Ordering::SeqCst);
+                Ok(())
+            });
+
+        // Recent catch-up does not interact with cursors
+        offsets.expect_get_catchup_until().never();
+        offsets.expect_set_catchup_until().never();
+        let consumer = NostrConsumer::new(
+            Arc::new(receiver),
+            Arc::new(MockContactService::new()),
+            vec![Arc::new(handler)],
+            Arc::new(offsets),
+            Arc::new(MockChainKeyService::new()),
+            Arc::new(MockFileMetadataProcessor::new()),
+        );
+        // First attempt fails without marking the event processed
+        assert!(consumer.catch_up_recent_private_events(1000).await.is_err());
+        assert!(!processed.load(Ordering::SeqCst));
+        // Cloning the consumer retains its processing lock
+        let other_consumer = consumer.clone();
+        let (first, second) = tokio::join!(
+            consumer.catch_up_recent_private_events(1000),
+            other_consumer.catch_up_recent_private_events(1000),
+        );
+        first.unwrap();
+        second.unwrap();
+        assert!(processed.load(Ordering::SeqCst));
+        // One failed attempt and one successful attempt
+        // The duplicate discovery did not invoke the handler
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    }
+
     #[test]
     fn private_catchup_timestamp_boundary_is_safe() {
         assert_eq!(
@@ -3277,6 +3465,7 @@ mod tests {
             &recipient,
             None,
             u64::MAX,
+            DM_CATCHUP_PAGE_SIZE,
         )
         .unwrap();
         assert_eq!(page.raw_len, 3);
@@ -3297,6 +3486,7 @@ mod tests {
             &recipient,
             None,
             u64::MAX,
+            DM_CATCHUP_PAGE_SIZE,
         )
         .unwrap();
         assert_eq!(page.raw_len, DM_CATCHUP_PAGE_SIZE);
@@ -3868,6 +4058,36 @@ mod relay_calculation_tests {
 
         // Should handle gracefully
         assert_eq!(result.len(), 0);
+    }
+
+    #[test]
+    fn recent_private_page_supports_larger_limit() {
+        let recipient_keys = BcrKeys::new();
+        let recipient = NodeId::new(recipient_keys.pub_key(), bitcoin::Network::Testnet);
+
+        let event = EventBuilder::new(Kind::TextNote, "page size test")
+            .finalize(&nostr::key::Keys::generate())
+            .unwrap();
+        let events = vec![event; DM_CATCHUP_PAGE_SIZE + 1];
+        // The page size is still enforced
+        assert!(
+            filter_private_page(
+                events.clone(),
+                &recipient,
+                None,
+                u64::MAX,
+                DM_CATCHUP_PAGE_SIZE,
+            )
+            .is_err()
+        );
+        // A larger recent page is allowed
+        let page =
+            filter_private_page(events, &recipient, None, u64::MAX, super::DM_BACKFILL_LIMIT)
+                .unwrap();
+        assert_eq!(page.raw_len, DM_CATCHUP_PAGE_SIZE + 1,);
+        // Increasing the page size does not relax validation
+        assert_eq!(page.invalid, DM_CATCHUP_PAGE_SIZE + 1,);
+        assert!(page.events.is_empty());
     }
 }
 
