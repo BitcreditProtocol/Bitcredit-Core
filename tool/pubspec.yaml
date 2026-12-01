@@ -1,7 +1,7 @@
 # CI tool that builds, signs and uploads the precompiled binaries; see
-# precompile_binaries.dart. A separate package because `dart run` of a script
-# first runs its package graph's build hooks: from the root package that is
-# the ebill_flutter_ffi hook, a host build of the Rust library.
+# precompile_binaries.dart. A separate package because `dart run` first runs
+# the build hooks in the program's dependency graph: from the root package
+# that is the ebill_flutter_ffi hook, a host build of the Rust library.
 name: precompile_binaries
 publish_to: none
 
@@ -29,3 +29,4 @@ dependencies:
 
 dev_dependencies:
   lints: ^6.0.0
+  test: ^1.31.1
