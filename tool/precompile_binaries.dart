@@ -6,11 +6,12 @@
 //   PRIVATE_KEY=<hex> GITHUB_TOKEN=<token> dart run precompile_binaries.dart \
 //     --repository=<owner>/<repo> --target=aarch64-linux-android ...
 //
-// tool/ is its own package because `dart run` of a script first runs the
-// build hooks of the script's package graph: run from the root package, it
-// builds the Rust library for the host through hook/build.dart (measured,
-// over 2 minutes). Running a dependency's executable, such as
-// `dart run build_runner` in an app, runs no hooks.
+// tool/ is its own package because `dart run` first runs the build hooks in
+// the program's dependency graph: run from the root package, it builds the
+// Rust library for the host through hook/build.dart (measured, over 2
+// minutes). Which hooks run depends on the graph, not on the command form:
+// a package executable runs them when its package depends on a package with
+// a hook, and runs none when it does not.
 //
 // Each target is built by the hook's own builder on a synthesized hook input,
 // so a precompiled binary gets the same cargo environment (Android NDK linker

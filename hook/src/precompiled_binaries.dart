@@ -145,6 +145,10 @@ class RustLibraryBuilder {
     if (code.linkModePreference == LinkModePreference.static) {
       throw UnsupportedError('$libraryName is built as a dynamic library only');
     }
+    // A soft static preference gets the dynamic library on both paths: the
+    // crates build only a cdylib, and native_toolchain_rust would otherwise
+    // turn `preferStatic` into a static build request.
+    final dynamicInput = dynamicLinkingInput(input);
     final triple = rustTargetTriple(code);
     final packageRoot = path.fromUri(input.packageRoot);
     final libraryFile = code.targetOS.dylibFileName(libraryName);
@@ -153,10 +157,12 @@ class RustLibraryBuilder {
       packageRoot: packageRoot,
       manifestDir: path.join(packageRoot, cratePath),
     );
-    // Rerun the hook when a file is added to a crate: a directory dependency
-    // is hashed by its entries, a file dependency only covers files that
-    // already exist (and cargo's dep-info lists only what it read).
-    output.dependencies.addAll(crateHash.directories().map((d) => d.uri));
+    // Rerun the hook on any change to the hashed inputs, on both paths:
+    // every hashed file (an edit to the root Cargo.toml, .cargo/config.toml,
+    // Cargo.lock or another member's manifest is not in cargo's dep-info),
+    // and every hashed directory, which is hashed by its entries, so adding
+    // a file counts too.
+    output.dependencies.addAll(crateHash.dependencies());
 
     usePrecompiled ??= _userDefinedUsePrecompiled(input) ?? !rustupAvailable();
     if (usePrecompiled) {
@@ -189,7 +195,6 @@ class RustLibraryBuilder {
             '${fromCache ? 'reused from the verified cache' : 'downloaded now'}'
             ' (${file.path})',
           );
-          output.dependencies.addAll(crateHash.files().map((f) => f.uri));
           output.assets.code.add(
             CodeAsset(
               package: input.packageName,
@@ -219,13 +224,20 @@ class RustLibraryBuilder {
       assetName: assetName,
       extraCargoBuildArgs: [if (locked) '--locked'],
       extraCargoEnvironmentVariables: deploymentTargetEnvironment(code),
-    ).run(input: input, output: output, logger: logger);
+    ).run(input: dynamicInput, output: output, logger: logger);
 
+    final built = output.build().assets.code;
     if (_pageSizeTargets.contains(triple)) {
-      for (final asset in output.build().assets.code) {
+      for (final asset in built) {
         checkAndroidPageAlignment(File.fromUri(asset.file!));
       }
     }
+    // The final record on this path, like "Using precompiled binary" on the
+    // other: the one line to rely on in a captured hook log.
+    logger.info(
+      'Built $libraryName for $triple with cargo '
+      '(${built.map((a) => a.file!.toFilePath()).join(', ')})',
+    );
   }
 
   /// Whether a downloaded [file] passes the 16 KB page check for [triple];
@@ -255,6 +267,32 @@ class RustLibraryBuilder {
       ),
     };
   }
+}
+
+/// [input] with a soft static link-mode preference (`prefer_static`)
+/// replaced by `dynamic`, unchanged otherwise.
+BuildInput dynamicLinkingInput(BuildInput input) {
+  var changed = false;
+  Object? rewrite(Object? value) {
+    if (value is Map<String, Object?>) {
+      return {
+        for (final MapEntry(:key, value: inner) in value.entries)
+          key: key == 'link_mode_preference' && inner == 'prefer_static'
+              ? (() {
+                  changed = true;
+                  return 'dynamic';
+                })()
+              : rewrite(inner),
+      };
+    }
+    if (value is List) {
+      return [for (final item in value) rewrite(item)];
+    }
+    return value;
+  }
+
+  final json = rewrite(input.json)! as Map<String, Object?>;
+  return changed ? BuildInput(json) : input;
 }
 
 /// Whether a precompiled binary can serve [code]: Android, iOS and macOS
@@ -353,15 +391,20 @@ Future<PrecompiledBinary?> downloadPrecompiled({
       cachedSignature.deleteSync();
     }
   }
-  Future<Uint8List?> get(Uri url) =>
-      _get(url, logger, idleTimeout: idleTimeout, maxAttempts: maxAttempts);
+  Future<Uint8List?> get(Uri url, int maxBytes) => _get(
+    url,
+    logger,
+    idleTimeout: idleTimeout,
+    maxAttempts: maxAttempts,
+    maxBytes: maxBytes,
+  );
 
-  final signature = await get(signatureUrl);
+  final signature = await get(signatureUrl, maxSignatureBytes);
   if (signature == null) {
     logger.warning('No precompiled binary for crate hash $crateHash');
     return null;
   }
-  final binary = await get(binaryUrl);
+  final binary = await get(binaryUrl, maxLibraryBytes);
   if (binary == null) {
     return null;
   }
@@ -381,12 +424,20 @@ Future<PrecompiledBinary?> downloadPrecompiled({
   return (file: target, url: binaryUrl, fromCache: false);
 }
 
-/// GETs [url]; null on 404 (no binary) or once retries are exhausted.
+/// Largest `.sig` accepted; an Ed25519 signature is 64 bytes.
+const maxSignatureBytes = 4096;
+
+/// Largest library accepted; published libraries are 12-17 MB.
+const maxLibraryBytes = 256 * 1024 * 1024;
+
+/// GETs [url]; null on 404 (no binary), on a body larger than [maxBytes],
+/// or once retries are exhausted.
 Future<Uint8List?> _get(
   Uri url,
   Logger logger, {
   required Duration idleTimeout,
   required int maxAttempts,
+  required int maxBytes,
 }) async {
   for (var attempt = 1; ; attempt++) {
     String failure;
@@ -398,9 +449,24 @@ Future<Uint8List?> _get(
           .timeout(idleTimeout);
       final status = response.statusCode;
       if (status == 200) {
+        if ((response.contentLength ?? 0) > maxBytes) {
+          logger.warning(
+            'Downloading $url failed: ${response.contentLength} bytes is over '
+            'the $maxBytes-byte limit',
+          );
+          return null;
+        }
         // The timeout applies to each gap between chunks, not the total.
         final body = BytesBuilder(copy: false);
-        await response.stream.timeout(idleTimeout).forEach(body.add);
+        await for (final chunk in response.stream.timeout(idleTimeout)) {
+          body.add(chunk);
+          if (body.length > maxBytes) {
+            logger.warning(
+              'Downloading $url failed: body is over the $maxBytes-byte limit',
+            );
+            return null;
+          }
+        }
         return body.takeBytes();
       }
       if (status == 404) {
@@ -513,8 +579,8 @@ class CrateHash {
 
   /// 128-bit hex hash over [recipe] and, per file in [files], its path
   /// relative to [_hashRoot] (so a rename or an empty new file counts) and
-  /// its content. UTF-8 text is hashed line by line so that checkouts with
-  /// converted line endings agree; other files are hashed as raw bytes.
+  /// its exact content, with CRLF counted as LF in UTF-8 text so that
+  /// checkouts with converted line endings agree ([contentDigest]).
   String compute() {
     final output = AccumulatorSink<Digest>();
     final input = sha256.startChunkedConversion(output)
@@ -534,16 +600,30 @@ class CrateHash {
     return p.split(p.relative(file, from: root)).join('/');
   }
 
-  static String _contentDigest(File file) {
-    final bytes = file.readAsBytesSync();
-    String text;
+  /// Digest of [file]'s exact bytes, except that in UTF-8 text each CRLF
+  /// counts as LF, so a Windows checkout (`core.autocrlf`) hashes like a Unix
+  /// one. Every other byte counts, including a missing or extra final
+  /// newline. Files that are not UTF-8 are hashed as they are.
+  static String _contentDigest(File file) =>
+      contentDigest(file.readAsBytesSync());
+
+  /// [_contentDigest] of [bytes].
+  static String contentDigest(Uint8List bytes) {
     try {
-      text = utf8.decode(bytes);
+      utf8.decode(bytes);
     } on FormatException {
       return 'bin:${sha256.convert(bytes)}';
     }
-    final lines = const LineSplitter().convert(text).join('\n');
-    return 'txt:${sha256.convert(utf8.encode(lines))}';
+    final normalized = BytesBuilder(copy: false);
+    var start = 0;
+    for (var i = 0; i + 1 < bytes.length; i++) {
+      if (bytes[i] == 0x0d && bytes[i + 1] == 0x0a) {
+        normalized.add(Uint8List.sublistView(bytes, start, i));
+        start = i + 1; // keep the LF
+      }
+    }
+    normalized.add(Uint8List.sublistView(bytes, start));
+    return 'txt:${sha256.convert(normalized.takeBytes())}';
   }
 
   /// Directory the hashed paths are relative to: the workspace root, or the
@@ -553,6 +633,13 @@ class CrateHash {
 
   /// The hashed files, in hashing order.
   List<File> files() => [for (final (_, file) in _entries()) file];
+
+  /// The hook dependencies for these inputs: every hashed file, so editing
+  /// one reruns the hook, and every hashed directory, so adding a file does.
+  List<Uri> dependencies() => [
+    for (final file in files()) file.uri,
+    for (final dir in directories()) dir.uri,
+  ];
 
   /// The directories whose entries are hashed: each workspace member and
   /// every directory [files] walks below it, plus an existing `.cargo/` at
