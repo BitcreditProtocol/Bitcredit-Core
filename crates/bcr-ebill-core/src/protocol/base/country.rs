@@ -89,6 +89,7 @@ pub enum Country {
     GY,
     HT,
     HN,
+    HK,
     HU,
     IS,
     IN,
