@@ -54,7 +54,7 @@ bcr-ebill-core = { path = "./crates/bcr-ebill-core" }
 bcr-ebill-api = { path = "./crates/bcr-ebill-api" }
 bcr-ebill-persistence = { path = "./crates/bcr-ebill-persistence" }
 bcr-ebill-transport = { path = "./crates/bcr-ebill-transport" }
-bcr-common = { git = "https://github.com/BitcreditProtocol/bcr-common", tag = "v0.13.0" }
+bcr-common = { git = "https://github.com/BitcreditProtocol/bcr-common", rev = "0b2aa9957dff71b7b9e8f7439bd8950ce81dcd93" }
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "derive", "macros", "migrate", "time", "uuid", "json"] }
 strum = { version = "0.28", features = ["derive"] }
 url = { version = "2.5" }

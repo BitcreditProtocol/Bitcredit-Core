@@ -1,0 +1,359 @@
+//! Golden tests for the pre-versioning blockchain wire format
+//! Never regenerate legacy fixtures to make a new reader pass
+
+use super::bill::block::{
+    BillMintBlockData, BillOfferToSellBlockData, BillRecourseReasonBlockData,
+    BillRequestRecourseBlockData, BillRequestToPayBlockData, ContactType,
+};
+use super::bill::chain::BillBlockPlaintextWrapper;
+use super::bill::{BillBlockchain, BillOpCode, BillToShareWithExternalParty};
+use super::company::CompanyBlockPayload;
+use super::company::block::SignatoryType;
+use super::company::chain::CompanyBlockPlaintextWrapper;
+use super::company::{CompanyBlockchain, CompanyOpCode};
+use super::identity::{
+    IdentityBlockPayload, IdentityBlockPlaintextWrapper, IdentityBlockchain, IdentityOpCode,
+    IdentityType,
+};
+use super::{Block, Blockchain, BlockchainType};
+use crate::protocol::crypto::BcrKeys;
+use crate::protocol::{EditOptionalFieldMode, SecretKey, Sha256Hash};
+use borsh::{BorshDeserialize, BorshSerialize, from_slice, to_vec};
+use serde::de::DeserializeOwned;
+use std::{fs, path::PathBuf, str::FromStr};
+
+fn fixture_keys(byte: u8) -> BcrKeys {
+    let secret = SecretKey::from_str(&format!("{byte:02x}").repeat(32)).unwrap();
+    BcrKeys::from_private_key(&secret)
+}
+
+fn fixture_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/blockchain/legacy_v1")
+}
+
+fn read_fixture(name: &str) -> Vec<u8> {
+    let path = fixture_dir().join(name);
+    fs::read(&path)
+        .unwrap_or_else(|e| panic!("Could not read frozen fixture {}: {e}", path.display()))
+}
+
+fn read_borsh<T: BorshDeserialize + BorshSerialize>(name: &str) -> T {
+    let bytes = read_fixture(name);
+    let decoded: T = from_slice(&bytes).unwrap();
+    assert_eq!(
+        to_vec(&decoded).unwrap(),
+        bytes,
+        "outer wire format changed: {name}"
+    );
+    decoded
+}
+
+fn check_json_blocks<B>(name: &str, expected: &[B])
+where
+    B: Block + DeserializeOwned + PartialEq + std::fmt::Debug,
+{
+    let decoded: Vec<B> = serde_json::from_slice(&read_fixture(name)).unwrap();
+    assert_eq!(
+        decoded.as_slice(),
+        expected,
+        "historical JSON block decoding changed: {name}"
+    );
+}
+
+fn check_block<B: Block>(block: &B, plaintext: &[u8], keys: &BcrKeys) {
+    assert!(
+        block.validate_hash(),
+        "hash changed for block {}",
+        block.id()
+    );
+    assert!(block.verify(), "signature invalid for block {}", block.id());
+    assert_eq!(block.plaintext_hash(), &Sha256Hash::from_bytes(plaintext));
+    assert!(block.validate_plaintext_hash(&keys.get_private_key()));
+    assert!(!block.data().starts_with(&[0, 0, 0, 0, 0xff]));
+}
+
+const BILL_OPS: [BillOpCode; 14] = [
+    BillOpCode::Issue,
+    BillOpCode::Accept,
+    BillOpCode::Endorse,
+    BillOpCode::RequestToAccept,
+    BillOpCode::RequestToPay,
+    BillOpCode::OfferToSell,
+    BillOpCode::Sell,
+    BillOpCode::Mint,
+    BillOpCode::RejectToAccept,
+    BillOpCode::RejectToPay,
+    BillOpCode::RejectToBuy,
+    BillOpCode::RejectToPayRecourse,
+    BillOpCode::RequestRecourse,
+    BillOpCode::Recourse,
+];
+
+const COMPANY_OPS: [CompanyOpCode; 8] = [
+    CompanyOpCode::Create,
+    CompanyOpCode::Update,
+    CompanyOpCode::InviteSignatory,
+    CompanyOpCode::RemoveSignatory,
+    CompanyOpCode::SignatoryAcceptInvite,
+    CompanyOpCode::SignatoryRejectInvite,
+    CompanyOpCode::SignCompanyBill,
+    CompanyOpCode::IdentityProof,
+];
+
+const IDENTITY_OPS: [IdentityOpCode; 10] = [
+    IdentityOpCode::Create,
+    IdentityOpCode::Update,
+    IdentityOpCode::SignPersonBill,
+    IdentityOpCode::SignCompanyBill,
+    IdentityOpCode::CreateCompany,
+    IdentityOpCode::InviteSignatory,
+    IdentityOpCode::AcceptSignatoryInvite,
+    IdentityOpCode::RejectSignatoryInvite,
+    IdentityOpCode::RemoveSignatory,
+    IdentityOpCode::IdentityProof,
+];
+
+fn check_discriminants<T: BorshSerialize + BorshDeserialize + PartialEq + std::fmt::Debug>(
+    ops: &[T],
+) {
+    for (index, op) in ops.iter().enumerate() {
+        let expected = [u8::try_from(index).unwrap()];
+
+        assert_eq!(to_vec(op).unwrap(), expected);
+
+        assert_eq!(&from_slice::<T>(&expected).unwrap(), op);
+    }
+}
+
+#[test]
+fn legacy_opcode_discriminants() {
+    check_discriminants(&BILL_OPS);
+    check_discriminants(&COMPANY_OPS);
+    check_discriminants(&IDENTITY_OPS);
+    check_discriminants(&[
+        BlockchainType::Bill,
+        BlockchainType::Company,
+        BlockchainType::Identity,
+    ]);
+    check_discriminants(&[ContactType::Person, ContactType::Company, ContactType::Anon]);
+    check_discriminants(&[IdentityType::Ident, IdentityType::Anon]);
+    check_discriminants(&[SignatoryType::Solo]);
+    check_discriminants(&[
+        BillRecourseReasonBlockData::Accept,
+        BillRecourseReasonBlockData::Pay,
+    ]);
+    check_discriminants(&[
+        EditOptionalFieldMode::Set(()),
+        EditOptionalFieldMode::Unset,
+        EditOptionalFieldMode::Ignore,
+    ]);
+}
+
+// The fixture chains intentionally cover every opcode, not a legal sequence of business actions
+#[test]
+fn legacy_bill_blocks() {
+    let keys = fixture_keys(3);
+    let original: Vec<BillBlockPlaintextWrapper> = read_borsh("bill.borsh");
+    assert_eq!(
+        original
+            .iter()
+            .map(|w| w.block.op_code.clone())
+            .collect::<Vec<_>>(),
+        BILL_OPS
+    );
+    let blocks: Vec<_> = original.iter().map(|w| w.block.clone()).collect();
+    check_json_blocks("bill.json", &blocks);
+    let chain = BillBlockchain::new_from_blocks(blocks).unwrap();
+    assert!(chain.is_chain_valid());
+    assert_eq!(
+        chain.get_first_version_bill(&keys).unwrap().sum.as_sat(),
+        50_000
+    );
+    let exported = chain.get_chain_with_plaintext_block_data(&keys).unwrap();
+    assert_eq!(to_vec(&exported).unwrap(), read_fixture("bill.borsh"));
+    for wrapper in &original {
+        let block = &wrapper.block;
+        check_block(block, &wrapper.plaintext_data_bytes, &keys);
+        assert!(
+            wrapper.to_json_text().is_ok(),
+            "plaintext export failed: {:?}",
+            block.op_code
+        );
+        let (_, action) = block.verify_and_get_signer(&keys).unwrap();
+        assert_eq!(
+            action.as_ref().map(|a| a.op_code()),
+            if block.op_code == BillOpCode::Issue {
+                None
+            } else {
+                Some(block.op_code.clone())
+            }
+        );
+        match block.op_code {
+            BillOpCode::RequestToPay => {
+                let data: BillRequestToPayBlockData = block.get_decrypted_block(&keys).unwrap();
+                assert_eq!(data.payment_data.sum.as_sat(), 50_000);
+                assert_eq!(
+                    data.payment_data.sum.reference_exchange_rate().to_string(),
+                    "1.25"
+                );
+            }
+            BillOpCode::OfferToSell => {
+                let data: BillOfferToSellBlockData = block.get_decrypted_block(&keys).unwrap();
+                assert_eq!(data.payment_data.sum.as_sat(), 45_000);
+            }
+            BillOpCode::RequestRecourse => {
+                let data: BillRequestRecourseBlockData = block.get_decrypted_block(&keys).unwrap();
+                assert_eq!(data.payment_data.sum.as_sat(), 50_000);
+            }
+            BillOpCode::Mint => {
+                let data: BillMintBlockData = block.get_decrypted_block(&keys).unwrap();
+                assert_eq!(data.sum.as_sat(), 47_000);
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn legacy_company_blocks() {
+    let keys = fixture_keys(4);
+    let original: Vec<CompanyBlockPlaintextWrapper> = read_borsh("company.borsh");
+    assert_eq!(
+        original
+            .iter()
+            .map(|w| w.block.op_code.clone())
+            .collect::<Vec<_>>(),
+        COMPANY_OPS
+    );
+    let blocks: Vec<_> = original.iter().map(|w| w.block.clone()).collect();
+    check_json_blocks("company.json", &blocks);
+    let chain = CompanyBlockchain::new_from_blocks(blocks).unwrap();
+    assert!(chain.is_chain_valid());
+    let exported = chain.get_chain_with_plaintext_block_data(&keys).unwrap();
+    assert_eq!(to_vec(&exported).unwrap(), read_fixture("company.borsh"));
+    for wrapper in &original {
+        check_block(&wrapper.block, &wrapper.plaintext_data_bytes, &keys);
+        let payload = wrapper.block.get_block_data(&keys).unwrap();
+        if let CompanyBlockPayload::SignBill(data) = payload {
+            assert_eq!(data.bill_key, Some(fixture_keys(3).get_private_key()));
+            assert_eq!(data.operation, BillOpCode::Issue);
+        }
+        wrapper.block.verify_and_get_signer(&keys).unwrap();
+        wrapper.to_json_text().unwrap();
+    }
+}
+
+#[test]
+fn legacy_identity_blocks() {
+    let keys = fixture_keys(1);
+    let original: Vec<IdentityBlockPlaintextWrapper> = read_borsh("identity.borsh");
+    assert_eq!(
+        original
+            .iter()
+            .map(|w| w.block.op_code.clone())
+            .collect::<Vec<_>>(),
+        IDENTITY_OPS
+    );
+    let blocks: Vec<_> = original.iter().map(|w| w.block.clone()).collect();
+    check_json_blocks("identity.json", &blocks);
+    let chain = IdentityBlockchain::new_from_blocks(blocks).unwrap();
+    assert!(chain.is_chain_valid());
+    let exported = chain.get_chain_with_plaintext_block_data(&keys).unwrap();
+    assert_eq!(to_vec(&exported).unwrap(), read_fixture("identity.borsh"));
+    for wrapper in &original {
+        check_block(&wrapper.block, &wrapper.plaintext_data_bytes, &keys);
+        match wrapper.block.get_block_data(&keys).unwrap() {
+            IdentityBlockPayload::SignPersonalBill(data) => {
+                assert_eq!(data.bill_key, Some(fixture_keys(3).get_private_key()));
+                assert_eq!(data.operation, BillOpCode::Issue);
+            }
+            IdentityBlockPayload::CreateCompany(data) => {
+                assert_eq!(data.company_key, fixture_keys(4).get_private_key());
+            }
+            _ => {}
+        }
+        wrapper.block.verify_and_get_signer(&keys).unwrap();
+        wrapper.to_json_text().unwrap();
+    }
+}
+
+#[test]
+fn legacy_external_bill_share() {
+    let share: BillToShareWithExternalParty = read_borsh("bill_share.borsh");
+    let receiver = fixture_keys(6);
+    let sharer = fixture_keys(1);
+    assert_eq!(share.receiver, receiver.pub_key());
+    let exported = share
+        .get_unencrypted_data(&receiver.get_private_key())
+        .unwrap();
+    let bytes = to_vec(&exported).unwrap();
+    assert_eq!(bytes, read_fixture("bill.borsh"));
+    assert_eq!(share.hash, Sha256Hash::from_bytes(&bytes));
+    assert!(
+        share
+            .signature
+            .verify(&share.hash, &sharer.pub_key())
+            .unwrap()
+    );
+}
+// Frozen layout of the bill/company encrypted container
+fn check_legacy_key_wrapper<B: Block>(
+    block: &B,
+    recipient: Option<&BcrKeys>,
+    chain_keys: &BcrKeys,
+) {
+    let (ciphertext, encrypted_key): (Vec<u8>, Option<String>) = from_slice(block.data()).unwrap();
+    assert!(!ciphertext.is_empty());
+    match (encrypted_key, recipient) {
+        (None, None) => {}
+        (Some(encrypted_key), Some(recipient)) => {
+            let encrypted = bitcoin::base58::decode(&encrypted_key).unwrap();
+            let bytes =
+                crate::protocol::crypto::decrypt_ecies(&encrypted, &recipient.get_private_key())
+                    .unwrap();
+            let key: String = from_slice(&bytes).unwrap();
+            assert_eq!(key, chain_keys.get_private_key_string());
+        }
+        _ => panic!("unexpected key wrapping in legacy block {}", block.id()),
+    }
+}
+
+#[test]
+fn legacy_encrypted_recipient_keys() {
+    let alice = fixture_keys(1);
+    let bob = fixture_keys(2);
+    let bill_keys = fixture_keys(3);
+    let company_keys = fixture_keys(4);
+    let bill: Vec<BillBlockPlaintextWrapper> = read_borsh("bill.borsh");
+    for wrapper in &bill {
+        let recipient = match wrapper.block.op_code {
+            BillOpCode::Issue => Some(&alice),
+            BillOpCode::Endorse | BillOpCode::Sell | BillOpCode::Mint => Some(&bob),
+            _ => None,
+        };
+        check_legacy_key_wrapper(&wrapper.block, recipient, &bill_keys);
+    }
+    let company: Vec<CompanyBlockPlaintextWrapper> = read_borsh("company.borsh");
+    for wrapper in &company {
+        let recipient = match wrapper.block.op_code {
+            CompanyOpCode::Create => Some(&alice),
+            CompanyOpCode::InviteSignatory => Some(&bob),
+            _ => None,
+        };
+        check_legacy_key_wrapper(&wrapper.block, recipient, &company_keys);
+    }
+}
+
+#[test]
+fn legacy_tampering_is_detected() {
+    let blocks: Vec<BillBlockPlaintextWrapper> = read_borsh("bill.borsh");
+    let mut block = blocks[0].block.clone();
+    block.data[0] ^= 1;
+    assert!(!block.validate_hash());
+    let mut plaintext = blocks[0].plaintext_data_bytes.clone();
+    plaintext[0] ^= 1;
+    assert_ne!(
+        blocks[0].block.plaintext_hash(),
+        &Sha256Hash::from_bytes(&plaintext)
+    );
+}

@@ -1,0 +1,556 @@
+use super::{fixture_dir, fixture_keys};
+use crate::protocol::{
+    BlockId, City, Country, Currency, Date, EditOptionalFieldMode, Email, EmailIdentityProofData,
+    File, Identification, Name, Sha256Hash, SignedIdentityProof, Sum, Timestamp, Zip,
+    blockchain::{
+        Block, Blockchain,
+        bill::{
+            BillBlock, BillBlockchain, BillOpCode, block::*,
+            create_bill_to_share_with_external_party, participant::BillParticipant,
+        },
+        company::{CompanyBlock, CompanyBlockchain, block::*},
+        identity::*,
+    },
+    constants::DAY_IN_SECS,
+    crypto::BcrKeys,
+    tests::tests::{
+        bill_identified_participant_only_node_id, empty_bitcredit_bill, empty_identity,
+        valid_address, valid_payment_address_testnet,
+    },
+};
+use bcr_common::core::{BillId, NodeId};
+use bitcoin::{
+    Network,
+    hashes::{Hash, sha256},
+};
+use std::{fs, path::Path};
+
+fn node(keys: &BcrKeys) -> NodeId {
+    NodeId::new(keys.pub_key(), Network::Testnet)
+}
+
+fn ts() -> Timestamp {
+    Timestamp::new(1_731_593_928).unwrap()
+}
+
+fn proof(
+    keys: &BcrKeys,
+    company_node_id: Option<NodeId>,
+) -> (SignedIdentityProof, EmailIdentityProofData) {
+    let witness = fixture_keys(5);
+    let data = EmailIdentityProofData {
+        node_id: node(keys),
+        company_node_id,
+        email: Email::new("fixture@example.com").unwrap(),
+        created_at: ts(),
+    };
+    let signature = data
+        .sign(&node(&witness), &witness.get_private_key())
+        .unwrap();
+    (signature, data)
+}
+
+fn file() -> File {
+    File {
+        name: Name::new("fixture.pdf").unwrap(),
+        hash: Sha256Hash::from_bytes(b"fixture plaintext"),
+        nostr_hash: sha256::Hash::hash(b"fixture ciphertext"),
+    }
+}
+
+fn payment(sum: Sum) -> BillPaymentBlockData {
+    BillPaymentBlockData {
+        sum,
+        payment_address: valid_payment_address_testnet(),
+        payment_deadline: ts() + 4 * DAY_IN_SECS,
+    }
+}
+
+fn bill_fixture() -> BillBlockchain {
+    let alice = fixture_keys(1);
+    let bob = fixture_keys(2);
+    let keys = fixture_keys(3);
+    let company = fixture_keys(4);
+    let id = BillId::new(keys.pub_key(), Network::Testnet);
+    let a = bill_identified_participant_only_node_id(node(&alice));
+    let b = bill_identified_participant_only_node_id(node(&bob));
+    let mut company_party = bill_identified_participant_only_node_id(node(&company));
+    company_party.t = ContactType::Company;
+    let anon = BillParticipantBlockData::Anon(BillAnonParticipantBlockData {
+        node_id: node(&bob),
+    });
+    let holder = BillParticipantBlockData::Ident(a.clone().into());
+    let mut bill = empty_bitcredit_bill();
+    bill.id = id.clone();
+    bill.drawer = a.clone();
+    bill.drawee = b.clone();
+    bill.payee = BillParticipant::Ident(a.clone());
+    bill.sum = Sum::new_sat(50_000).unwrap();
+    bill.issue_date = Date::new("2024-11-01").unwrap();
+    bill.maturity_date = Date::new("2024-11-14").unwrap();
+    bill.files = vec![file()];
+    let issue = BillIssueBlockData::from(bill, None, ts(), proof(&alice, None));
+    let mut chain = BillBlockchain::new(&issue, alice.clone(), None, keys.clone(), ts()).unwrap();
+    macro_rules! append {
+        ($constructor:ident, $payload:expr,
+         $signer:expr, $company:expr) => {{
+            let block = BillBlock::$constructor(
+                id.clone(),
+                chain.get_latest_block(),
+                &$payload,
+                $signer,
+                $company,
+                &keys,
+                ts(),
+            )
+            .unwrap();
+            assert!(chain.try_add_block(block));
+        }};
+    }
+    append!(
+        create_block_for_accept,
+        BillAcceptBlockData {
+            accepter: b.clone().into(),
+            signatory: None,
+            signing_timestamp: ts(),
+            signing_address: valid_address(),
+            signer_identity_proof: proof(&bob, None).into(),
+        },
+        &bob,
+        None
+    );
+    append!(
+        create_block_for_endorse,
+        BillEndorseBlockData {
+            endorser: holder.clone(),
+            endorsee: anon.clone(),
+            signatory: None,
+            signing_timestamp: ts(),
+            signing_address: Some(valid_address()),
+            signer_identity_proof: Some(proof(&alice, None).into()),
+        },
+        &alice,
+        None
+    );
+    append!(
+        create_block_for_request_to_accept,
+        BillRequestToAcceptBlockData {
+            requester: anon.clone(),
+            signatory: None,
+            signing_timestamp: ts(),
+            signing_address: None,
+            signer_identity_proof: None,
+            acceptance_deadline_timestamp: ts() + 4 * DAY_IN_SECS,
+        },
+        &bob,
+        None
+    );
+    append!(
+        create_block_for_request_to_pay,
+        BillRequestToPayBlockData {
+            requester: holder.clone(),
+            payment_data: payment(
+                Sum::new(50_000, Currency::sat(), "1.25".parse().unwrap(),).unwrap()
+            ),
+            signatory: None,
+            signing_timestamp: ts(),
+            signing_address: Some(valid_address()),
+            signer_identity_proof: Some(proof(&alice, None).into()),
+        },
+        &alice,
+        None
+    );
+    append!(
+        create_block_for_offer_to_sell,
+        BillOfferToSellBlockData {
+            seller: BillParticipantBlockData::Ident(company_party.into(),),
+            buyer: anon.clone(),
+            payment_data: payment(Sum::new_sat(45_000).unwrap(),),
+            signatory: Some(BillSignatoryBlockData {
+                node_id: node(&alice),
+                name: Some(Name::new("Fixture signatory").unwrap(),),
+            }),
+            signing_timestamp: ts(),
+            signing_address: Some(valid_address()),
+            signer_identity_proof: Some(proof(&alice, Some(node(&company))).into(),),
+        },
+        &alice,
+        Some(&company)
+    );
+    append!(
+        create_block_for_sell,
+        BillSellBlockData {
+            seller: holder.clone(),
+            buyer: anon.clone(),
+            signatory: None,
+            signing_timestamp: ts(),
+            signing_address: Some(valid_address()),
+            signer_identity_proof: Some(proof(&alice, None).into()),
+        },
+        &alice,
+        None
+    );
+    append!(
+        create_block_for_mint,
+        BillMintBlockData {
+            endorser: holder.clone(),
+            endorsee: anon.clone(),
+            sum: Sum::new_sat(47_000).unwrap(),
+            signatory: None,
+            signing_timestamp: ts(),
+            signing_address: Some(valid_address()),
+            signer_identity_proof: Some(proof(&alice, None).into()),
+        },
+        &alice,
+        None
+    );
+    let reject = BillRejectBlockData {
+        rejecter: b.clone().into(),
+        signatory: None,
+        signing_timestamp: ts(),
+        signing_address: valid_address(),
+        signer_identity_proof: proof(&bob, None).into(),
+    };
+    append!(create_block_for_reject_to_accept, reject, &bob, None);
+    append!(create_block_for_reject_to_pay, reject, &bob, None);
+    append!(
+        create_block_for_reject_to_buy,
+        BillRejectToBuyBlockData {
+            rejecter: anon.clone(),
+            signatory: None,
+            signing_timestamp: ts(),
+            signing_address: None,
+            signer_identity_proof: None,
+        },
+        &bob,
+        None
+    );
+    append!(create_block_for_reject_to_pay_recourse, reject, &bob, None);
+    append!(
+        create_block_for_request_recourse,
+        BillRequestRecourseBlockData {
+            recourser: holder.clone(),
+            recoursee: b.clone().into(),
+            payment_data: payment(Sum::new_sat(50_000).unwrap(),),
+            recourse_reason: BillRecourseReasonBlockData::Pay,
+            signatory: None,
+            signing_timestamp: ts(),
+            signing_address: Some(valid_address()),
+            signer_identity_proof: Some(proof(&alice, None).into()),
+        },
+        &alice,
+        None
+    );
+    append!(
+        create_block_for_recourse,
+        BillRecourseBlockData {
+            recourser: holder,
+            recoursee: b.into(),
+            signatory: None,
+            signing_timestamp: ts(),
+            signing_address: Some(valid_address()),
+            signer_identity_proof: Some(proof(&alice, None).into()),
+        },
+        &alice,
+        None
+    );
+    chain
+}
+
+fn company_fixture(bill: &BillBlockchain) -> CompanyBlockchain {
+    let alice = fixture_keys(1);
+    let bob = fixture_keys(2);
+    let keys = fixture_keys(4);
+    let id = node(&keys);
+    let issue = bill.get_first_block();
+    let data = CompanyCreateBlockData {
+        id: id.clone(),
+        name: Name::new("Fixture Company").unwrap(),
+        country_of_registration: Some(Country::AT),
+        city_of_registration: Some(City::new("Vienna").unwrap()),
+        postal_address: valid_address(),
+        email: Email::new("company@example.com").unwrap(),
+        registration_number: Some(Identification::new("fixture-123").unwrap()),
+        registration_date: Some(Date::new("2020-01-02").unwrap()),
+        proof_of_registration_file: Some(file()),
+        logo_file: None,
+        creation_time: ts(),
+        creator: node(&alice),
+    };
+    let mut chain = CompanyBlockchain::new(&data, &alice, &keys, ts()).unwrap();
+    macro_rules! append {
+        ($constructor:ident, $payload:expr,
+         $signer:expr $(, $extra:expr)?) => {{
+            let block = CompanyBlock::$constructor(
+                id.clone(),
+                chain.get_latest_block(),
+                &$payload,
+                $signer,
+                &keys,
+                $($extra,)?
+                ts(),
+            )
+            .unwrap();
+
+            assert!(chain.try_add_block(block));
+        }};
+    }
+    append!(
+        create_block_for_update,
+        CompanyUpdateBlockData {
+            name: Some(Name::new("Updated Fixture Company").unwrap(),),
+            email: None,
+            country: None,
+            city: None,
+            zip: EditOptionalFieldMode::Set(Zip::new("1020").unwrap(),),
+            address: None,
+            country_of_registration: EditOptionalFieldMode::Ignore,
+            city_of_registration: EditOptionalFieldMode::Ignore,
+            registration_number: EditOptionalFieldMode::Unset,
+            registration_date: EditOptionalFieldMode::Ignore,
+            logo_file: EditOptionalFieldMode::Set(file()),
+            proof_of_registration_file: EditOptionalFieldMode::Ignore,
+        },
+        &alice
+    );
+    append!(
+        create_block_for_invite_signatory,
+        CompanyInviteSignatoryBlockData {
+            invitee: node(&bob),
+            inviter: node(&alice),
+            t: SignatoryType::Solo,
+        },
+        &alice,
+        &bob.pub_key()
+    );
+    append!(
+        create_block_for_remove_signatory,
+        CompanyRemoveSignatoryBlockData {
+            removee: node(&bob),
+            remover: node(&alice),
+        },
+        &alice
+    );
+    append!(
+        create_block_for_accept_signatory_invite,
+        CompanySignatoryAcceptInviteBlockData {
+            accepter: node(&bob),
+        },
+        &bob
+    );
+
+    append!(
+        create_block_for_reject_signatory_invite,
+        CompanySignatoryRejectInviteBlockData {
+            rejecter: node(&bob),
+        },
+        &bob
+    );
+    append!(
+        create_block_for_sign_company_bill,
+        CompanySignCompanyBillBlockData {
+            bill_id: issue.bill_id.clone(),
+            block_id: issue.id(),
+            block_hash: issue.hash.clone(),
+            operation: BillOpCode::Issue,
+            bill_key: Some(fixture_keys(3).get_private_key(),),
+        },
+        &alice
+    );
+    let (signed, data) = proof(&alice, Some(id.clone()));
+    append!(
+        create_block_for_identity_proof,
+        CompanyIdentityProofBlockData {
+            proof: signed,
+            data,
+            reference_block: Some(BlockId::first()),
+        },
+        &alice
+    );
+    chain
+}
+
+fn identity_fixture(bill: &BillBlockchain, company: &CompanyBlockchain) -> IdentityBlockchain {
+    let keys = fixture_keys(1);
+    let issue = bill.get_first_block();
+    let company_first = company.get_first_block();
+    let company_id = company_first.company_id.clone();
+    let mut data = empty_identity();
+    data.node_id = node(&keys);
+    data.email = Some(Email::new("fixture@example.com").unwrap());
+    data.nostr_relays = vec!["wss://relay.example.com".parse().unwrap()];
+    data.profile_picture_file = Some(file());
+    let mut chain = IdentityBlockchain::new(&data, &keys, ts()).unwrap();
+    macro_rules! append {
+        ($constructor:ident, $payload:expr) => {{
+            let block =
+                IdentityBlock::$constructor(chain.get_latest_block(), &$payload, &keys, ts())
+                    .unwrap();
+
+            assert!(chain.try_add_block(block));
+        }};
+    }
+    append!(
+        create_block_for_update,
+        IdentityUpdateBlockData {
+            t: None,
+            name: Some(Name::new("Updated fixture identity").unwrap(),),
+            email: None,
+            country: None,
+            city: None,
+            zip: EditOptionalFieldMode::Set(Zip::new("1020").unwrap(),),
+            address: None,
+            date_of_birth: EditOptionalFieldMode::Set(Date::new("1990-01-02").unwrap(),),
+            country_of_birth: EditOptionalFieldMode::Ignore,
+            city_of_birth: EditOptionalFieldMode::Ignore,
+            identification_number: EditOptionalFieldMode::Ignore,
+            profile_picture_file: EditOptionalFieldMode::Unset,
+            identity_document_file: EditOptionalFieldMode::Ignore,
+        }
+    );
+    append!(
+        create_block_for_sign_person_bill,
+        IdentitySignPersonBillBlockData {
+            bill_id: issue.bill_id.clone(),
+            block_id: issue.id(),
+            block_hash: issue.hash.clone(),
+            operation: BillOpCode::Issue,
+            bill_key: Some(fixture_keys(3).get_private_key(),),
+        }
+    );
+    append!(
+        create_block_for_sign_company_bill,
+        IdentitySignCompanyBillBlockData {
+            bill_id: issue.bill_id.clone(),
+            block_id: issue.id(),
+            block_hash: issue.hash.clone(),
+            company_id: company_id.clone(),
+            operation: BillOpCode::Issue,
+        }
+    );
+    append!(
+        create_block_for_create_company,
+        IdentityCreateCompanyBlockData {
+            company_id: company_id.clone(),
+            company_key: fixture_keys(4).get_private_key(),
+            block_hash: company_first.hash.clone(),
+        }
+    );
+    let invite = &company.blocks()[2];
+    let remove = &company.blocks()[3];
+    let accept = &company.blocks()[4];
+    let reject = &company.blocks()[5];
+    append!(
+        create_block_for_invite_signatory,
+        IdentityInviteSignatoryBlockData {
+            company_id: company_id.clone(),
+            block_id: invite.id(),
+            block_hash: invite.hash.clone(),
+            signatory: node(&fixture_keys(2)),
+        }
+    );
+    append!(
+        create_block_for_accept_signatory_invite,
+        IdentityAcceptSignatoryInviteBlockData {
+            company_id: company_id.clone(),
+            block_id: accept.id(),
+            block_hash: accept.hash.clone(),
+        }
+    );
+    append!(
+        create_block_for_reject_signatory_invite,
+        IdentityRejectSignatoryInviteBlockData {
+            company_id: company_id.clone(),
+            block_id: reject.id(),
+            block_hash: reject.hash.clone(),
+        }
+    );
+    append!(
+        create_block_for_remove_signatory,
+        IdentityRemoveSignatoryBlockData {
+            company_id,
+            block_id: remove.id(),
+            block_hash: remove.hash.clone(),
+            signatory: node(&fixture_keys(2)),
+        }
+    );
+    let (signed, data) = proof(&keys, None);
+    append!(
+        create_block_for_identity_proof,
+        IdentityProofBlockData {
+            proof: signed,
+            data,
+        }
+    );
+    chain
+}
+
+fn write<T: borsh::BorshSerialize, B: serde::Serialize>(
+    dir: &Path,
+    name: &str,
+    plaintext_wrappers: &T,
+    blocks: &[B],
+) {
+    fs::write(
+        dir.join(format!("{name}.borsh")),
+        borsh::to_vec(plaintext_wrappers).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        dir.join(format!("{name}.json")),
+        serde_json::to_vec_pretty(blocks).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+#[ignore = "one-time capture on the pre-versioning source only"]
+fn capture_legacy_fixtures() {
+    let revision = std::env::var("BCR_LEGACY_FIXTURE_REV").expect(
+        "set BCR_LEGACY_FIXTURE_REV to the \
+                 clean pre-change commit",
+    );
+    assert_eq!(revision.len(), 40);
+    assert!(revision.bytes().all(|b| b.is_ascii_hexdigit()));
+    let dir = fixture_dir();
+    assert!(!dir.exists(), "Never overwrite historical fixtures");
+    let bill = bill_fixture();
+    let company = company_fixture(&bill);
+    let identity = identity_fixture(&bill, &company);
+    let bill_plain = bill
+        .get_chain_with_plaintext_block_data(&fixture_keys(3))
+        .unwrap();
+    let company_plain = company
+        .get_chain_with_plaintext_block_data(&fixture_keys(4))
+        .unwrap();
+    let identity_plain = identity
+        .get_chain_with_plaintext_block_data(&fixture_keys(1))
+        .unwrap();
+    let share = create_bill_to_share_with_external_party(
+        &bill.get_first_block().bill_id,
+        &bill,
+        &fixture_keys(3),
+        &fixture_keys(6).pub_key(),
+        &fixture_keys(1),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(bill_plain.len(), 14);
+    assert_eq!(company_plain.len(), 8);
+    assert_eq!(identity_plain.len(), 10);
+    fs::create_dir_all(dir.parent().unwrap()).unwrap();
+    fs::create_dir(&dir).unwrap();
+    write(&dir, "bill", &bill_plain, bill.blocks());
+    write(&dir, "company", &company_plain, company.blocks());
+    write(&dir, "identity", &identity_plain, identity.blocks());
+    fs::write(dir.join("bill_share.borsh"), borsh::to_vec(&share).unwrap()).unwrap();
+    fs::write(
+        dir.join("origin.txt"),
+        format!(
+            "Core baseline: {revision}\n\
+             Captured before protocol changes\n"
+        ),
+    )
+    .unwrap();
+    eprintln!("Captured legacy fixtures in {}", dir.display());
+}
