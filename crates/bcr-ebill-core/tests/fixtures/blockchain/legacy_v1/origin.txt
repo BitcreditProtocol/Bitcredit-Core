@@ -1,0 +1,2 @@
+Core baseline: 8b7b37716dd5fa4174fd02df23fbc6ff67e23631
+Captured before protocol changes

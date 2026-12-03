@@ -49,7 +49,7 @@ use bcr_ebill_persistence::{
     NostrEventOffsetStoreApi, NotificationStoreApi, PendingContactShare, ShareDirection,
     traits::propagation::PreparedPropagationMessage,
 };
-use nostr_relay_builder::MockRelay;
+use nostr_sdk::local_relay::MockRelay;
 
 use crate::NostrTransportService;
 use crate::chain_keys::ChainKeyServiceApi;

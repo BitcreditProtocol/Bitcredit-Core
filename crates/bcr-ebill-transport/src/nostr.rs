@@ -2445,6 +2445,21 @@ mod tests {
     };
     use tokio::time;
 
+    async fn connect_test_client(client: &NostrClient) {
+        client
+            .client
+            .connect()
+            .and_wait(Duration::from_secs(5))
+            .await;
+
+        assert!(
+            client.has_connected_relays().await,
+            "mock relay connection was not established"
+        );
+
+        client.connect().await.unwrap();
+    }
+
     #[tokio::test]
     async fn test_connect() {
         let relay = get_mock_relay().await;
@@ -2797,6 +2812,12 @@ mod tests {
         }));
     }
 
+    async fn wait_for_next_nostr_timestamp() {
+        let now = nostr::types::Timestamp::now().as_secs();
+        while nostr::types::Timestamp::now().as_secs() <= now {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
     #[tokio::test]
     async fn test_publish_and_fetch_blossom_server_list() {
         let relay = get_mock_relay().await;
@@ -2812,7 +2833,7 @@ mod tests {
             sender_node_id.clone(),
         );
         let sender = NostrClient::default(&sender_config).await.unwrap();
-        sender.connect().await.unwrap();
+        connect_test_client(&sender).await;
 
         let receiver_keys = BcrKeys::new();
         let receiver_node_id = NodeId::new(receiver_keys.pub_key(), bitcoin::Network::Testnet);
@@ -2824,7 +2845,8 @@ mod tests {
             receiver_node_id,
         );
         let receiver = NostrClient::default(&receiver_config).await.unwrap();
-        receiver.connect().await.unwrap();
+        connect_test_client(&receiver).await;
+        wait_for_next_nostr_timestamp().await;
 
         let expected = vec![
             url::Url::parse("https://blossom-one.example.com").unwrap(),

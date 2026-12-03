@@ -529,7 +529,7 @@ impl From<StatusReply> for QuoteStatusReply {
             } => QuoteStatusReply::Offered {
                 keyset_id,
                 expiration_date,
-                discounted,
+                discounted: bitcoin::Amount::from_sat(discounted),
             },
             StatusReply::Accepted { keyset_id, .. } => QuoteStatusReply::Accepted { keyset_id },
             StatusReply::Rejected { tstamp, .. } => QuoteStatusReply::Rejected { tstamp },
@@ -544,7 +544,7 @@ impl From<StatusReply> for QuoteStatusReply {
                 ..
             } => QuoteStatusReply::MintingEnabled {
                 keyset_id,
-                minted_amount,
+                minted_amount: minted_amount.into(),
             },
         }
     }

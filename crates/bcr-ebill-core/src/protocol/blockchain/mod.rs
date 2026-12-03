@@ -15,6 +15,8 @@ use std::fmt::Display;
 pub mod bill;
 pub mod company;
 pub mod identity;
+#[cfg(test)]
+mod legacy_compatibility;
 
 /// Generic result type
 pub type Result<T> = std::result::Result<T, Error>;

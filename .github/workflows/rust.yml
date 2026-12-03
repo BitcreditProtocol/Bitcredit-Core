@@ -57,7 +57,7 @@ jobs:
         run: cargo install cargo-deny clippy-sarif sarif-fmt
 
       - name: Check
-        run: cargo check --verbose
+        run: cargo check --locked --verbose
 
       - name: Check formatting
         run: cargo fmt -- --check
@@ -68,6 +68,7 @@ jobs:
         shell: bash
         run:
           cargo clippy
+          --locked
           --verbose
           --all-features
           --message-format=json | clippy-sarif | tee rust-clippy-results.sarif | sarif-fmt
@@ -76,7 +77,7 @@ jobs:
         run: cargo deny check
 
       - name: Build
-        run: cargo build --verbose
+        run: cargo build --locked --verbose
 
       - name: Upload analysis results to GitHub
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3

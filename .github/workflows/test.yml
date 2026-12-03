@@ -61,7 +61,7 @@ jobs:
         run: cargo install --locked grcov
 
       - name: Run tests
-        run: cargo test --workspace --verbose
+        run: cargo test --locked --workspace --verbose
         env:
           LLVM_PROFILE_FILE: "target/coverage/%p-%m.profraw"
           RUSTFLAGS: "-Cinstrument-coverage"
