@@ -4,6 +4,8 @@ use super::Result;
 use super::block::{CompanyBlock, CompanyCreateBlockData};
 use super::{Block, Blockchain, CompanyOpCode};
 use crate::protocol::Timestamp;
+use crate::protocol::blockchain::BlockchainType;
+use crate::protocol::blockchain::block_data::require_v1_block_data;
 use crate::protocol::blockchain::company::CompanyBlockPayload;
 use crate::protocol::blockchain::company::block::{
     CompanyIdentityProofBlockData, CompanyInviteSignatoryBlockData,
@@ -412,6 +414,7 @@ pub struct CompanyBlockPlaintextWrapper {
 impl CompanyBlockPlaintextWrapper {
     /// This is only used for dev mode
     pub fn to_json_text(&self) -> Result<String> {
+        require_v1_block_data(BlockchainType::Company, self.block.data())?;
         let mut serialized =
             serde_json::to_value(&self.block).map_err(|e| Error::JSON(e.to_string()))?;
 
