@@ -1,5 +1,10 @@
+use super::BlockchainType;
 use super::Result;
 use super::bill::BillOpCode;
+use super::block_data::{
+    BlockDataEncoding, EncryptedBlockData, decrypt_v1_block_data, encode_block_data,
+    require_v1_block_data, validate_block_plaintext_hash,
+};
 use super::{Block, Blockchain};
 use crate::protocol::Country;
 use crate::protocol::Date;
@@ -100,6 +105,7 @@ pub struct IdentityBlockPlaintextWrapper {
 impl IdentityBlockPlaintextWrapper {
     /// This is only used for dev mode
     pub fn to_json_text(&self) -> Result<String> {
+        require_v1_block_data(BlockchainType::Identity, self.block.data())?;
         let mut serialized =
             serde_json::to_value(&self.block).map_err(|e| Error::JSON(e.to_string()))?;
 
@@ -382,17 +388,8 @@ impl Block for IdentityBlock {
         true
     }
 
-    fn validate_plaintext_hash(&self, private_key: &bitcoin::secp256k1::SecretKey) -> bool {
-        match crypto::decrypt_ecies(self.data(), private_key) {
-            Ok(decrypted) => self.plaintext_hash() == &Sha256Hash::from_bytes(&decrypted),
-            Err(e) => {
-                error!(
-                    "Decrypt Error while validating plaintext hash for id {}: {e}",
-                    self.id()
-                );
-                false
-            }
-        }
+    fn validate_plaintext_hash(&self, private_key: &SecretKey) -> bool {
+        validate_block_plaintext_hash(BlockchainType::Identity, self, private_key)
     }
 
     fn get_block_data_to_hash(&self) -> Self::BlockDataToHash {
@@ -452,11 +449,19 @@ impl IdentityBlock {
         let plaintext_hash = Self::calculate_plaintext_hash(identity)?;
 
         let encrypted_data = crypto::encrypt_ecies(&identity_bytes, &keys.pub_key())?;
+        let serialized_data = encode_block_data(
+            BlockchainType::Identity,
+            BlockDataEncoding::Legacy,
+            EncryptedBlockData {
+                ciphertext: encrypted_data,
+                encrypted_chain_key: None,
+            },
+        )?;
 
         Self::new(
             BlockId::first(),
             genesis_hash,
-            encrypted_data,
+            serialized_data,
             IdentityOpCode::Create,
             keys,
             timestamp,
@@ -619,11 +624,19 @@ impl IdentityBlock {
         let plaintext_hash = Self::calculate_plaintext_hash(data)?;
 
         let encrypted_data = crypto::encrypt_ecies(&bytes, &keys.pub_key())?;
+        let serialized_data = encode_block_data(
+            BlockchainType::Identity,
+            BlockDataEncoding::Legacy,
+            EncryptedBlockData {
+                ciphertext: encrypted_data,
+                encrypted_chain_key: None,
+            },
+        )?;
 
         let new_block = Self::new(
             BlockId::next_from_previous_block_id(&previous_block.id()),
             previous_block.hash.clone(),
-            encrypted_data,
+            serialized_data,
             op_code,
             keys,
             timestamp,
@@ -670,8 +683,11 @@ impl IdentityBlock {
     }
 
     fn get_decrypted_block_bytes(&self, keys: &BcrKeys) -> Result<Vec<u8>> {
-        let decrypted_bytes = crypto::decrypt_ecies(&self.data, &keys.get_private_key())?;
-        Ok(decrypted_bytes)
+        decrypt_v1_block_data(
+            BlockchainType::Identity,
+            &self.data,
+            &keys.get_private_key(),
+        )
     }
 
     pub fn verify_and_get_signer(&self, keys: &BcrKeys) -> Result<VerifyAndGetSignerData> {

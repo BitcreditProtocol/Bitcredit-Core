@@ -9,6 +9,11 @@ use crate::protocol::SchnorrSignature;
 use crate::protocol::Sha256Hash;
 use crate::protocol::Timestamp;
 use crate::protocol::base::identity_proof::{EmailIdentityProofData, SignedIdentityProof};
+use crate::protocol::blockchain::BlockchainType;
+use crate::protocol::blockchain::block_data::{
+    BlockDataEncoding, EncryptedBlockData, decrypt_v1_block_data, encode_block_data,
+    validate_block_plaintext_hash,
+};
 use crate::protocol::crypto::{self, BcrKeys};
 use crate::protocol::{Address, Country, Zip};
 use crate::protocol::{BlockId, ProtocolValidationError};
@@ -43,18 +48,6 @@ pub struct CompanyBlockDataToHash {
 #[derive(BorshSerialize, BorshDeserialize, Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum SignatoryType {
     Solo,
-}
-
-/// Structure for the block data of a company block
-///
-/// - `data` contains the actual data of the block, encrypted using the company's pub key
-/// - `key` is optional and if set, contains the company private keys encrypted by an identity
-///   pub key (e.g. for CreateCompany the creator's and InviteSignatory the signatory's)
-#[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
-pub struct CompanyBlockData {
-    data: Vec<u8>,
-    // The encrypted, base58 encoded SecretKey
-    key: Option<String>,
 }
 
 #[derive(BorshSerialize, BorshDeserialize, Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -216,27 +209,8 @@ impl Block for CompanyBlock {
         true
     }
 
-    /// We validate the plaintext hash against the plaintext data from the CompanyBlockData wrapper
-    fn validate_plaintext_hash(&self, private_key: &bitcoin::secp256k1::SecretKey) -> bool {
-        match from_slice::<CompanyBlockData>(self.data()) {
-            Ok(data_wrapper) => match crypto::decrypt_ecies(&data_wrapper.data, private_key) {
-                Ok(decrypted) => self.plaintext_hash() == &Sha256Hash::from_bytes(&decrypted),
-                Err(e) => {
-                    error!(
-                        "Decrypt Error while validating plaintext hash for id {}: {e}",
-                        self.id()
-                    );
-                    false
-                }
-            },
-            Err(e) => {
-                error!(
-                    "Wrapper Deserialize Error while validating plaintext hash for id {}: {e}",
-                    self.id()
-                );
-                false
-            }
-        }
+    fn validate_plaintext_hash(&self, private_key: &SecretKey) -> bool {
+        validate_block_plaintext_hash(BlockchainType::Company, self, private_key)
     }
 
     fn get_block_data_to_hash(&self) -> Self::BlockDataToHash {
@@ -329,11 +303,14 @@ impl CompanyBlock {
             &identity_keys.pub_key(),
         )?);
 
-        let data = CompanyBlockData {
-            data: encrypted_data,
-            key: Some(encrypted_key),
-        };
-        let serialized_data = to_vec(&data)?;
+        let serialized_data = encode_block_data(
+            BlockchainType::Company,
+            BlockDataEncoding::Legacy,
+            EncryptedBlockData {
+                ciphertext: encrypted_data,
+                encrypted_chain_key: Some(encrypted_key),
+            },
+        )?;
 
         Self::new(
             company_id.to_owned(),
@@ -520,10 +497,11 @@ impl CompanyBlock {
     }
 
     pub(super) fn get_decrypted_block_bytes(&self, company_keys: &BcrKeys) -> Result<Vec<u8>> {
-        let block_data: CompanyBlockData = from_slice(&self.data)?;
-        let decrypted_bytes =
-            crypto::decrypt_ecies(&block_data.data, &company_keys.get_private_key())?;
-        Ok(decrypted_bytes)
+        decrypt_v1_block_data(
+            BlockchainType::Company,
+            &self.data,
+            &company_keys.get_private_key(),
+        )
     }
 
     fn encrypt_data_create_block_and_validate<T: borsh::BorshSerialize>(
@@ -553,11 +531,14 @@ impl CompanyBlock {
             key = Some(encrypted_key);
         }
 
-        let data = CompanyBlockData {
-            data: encrypted_data,
-            key,
-        };
-        let serialized_data = to_vec(&data)?;
+        let serialized_data = encode_block_data(
+            BlockchainType::Company,
+            BlockDataEncoding::Legacy,
+            EncryptedBlockData {
+                ciphertext: encrypted_data,
+                encrypted_chain_key: key,
+            },
+        )?;
 
         let new_block = Self::new(
             company_id,
