@@ -4,6 +4,7 @@
 * Add `catch_up_recent_private_events` to the `NostrConsumer` API to more regularly catch up on recent private events
 * Improve parsing of Mint errors
 * Add HK as a valid country
+* Improved the catch-up for a propagation race condition with many relays, where the invitation arrived well before events were propagated
 
 # 0.6.1
 
