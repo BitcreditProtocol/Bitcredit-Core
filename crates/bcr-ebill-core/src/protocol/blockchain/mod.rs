@@ -18,6 +18,9 @@ pub mod company;
 pub mod identity;
 #[cfg(test)]
 mod legacy_compatibility;
+mod payload;
+
+pub use payload::BlockPayloadCodec;
 
 /// Generic result type
 pub type Result<T> = std::result::Result<T, Error>;
@@ -127,12 +130,6 @@ pub trait Block {
     fn validate(&self) -> bool;
     fn get_block_data_to_hash(&self) -> Self::BlockDataToHash;
     fn validate_plaintext_hash(&self, private_key: &bitcoin::secp256k1::SecretKey) -> bool;
-
-    /// Calculates the plaintext hash over the unencrypted data of the block
-    fn calculate_plaintext_hash<T: BorshSerialize>(block_data: &T) -> Result<Sha256Hash> {
-        let serialized = to_vec(&block_data)?;
-        Ok(Sha256Hash::from_bytes(&serialized))
-    }
 
     /// Calculates the hash over the data to hash for this block
     fn calculate_hash(block_data_to_hash: Self::BlockDataToHash) -> Result<Sha256Hash> {
@@ -307,11 +304,4 @@ pub trait Blockchain {
     fn truncate_from(&mut self, from_block_id: BlockId) {
         self.blocks_mut().retain(|b| b.id() < from_block_id);
     }
-}
-
-fn borsh_to_json_value<T: borsh::BorshDeserialize + serde::Serialize>(
-    bytes: &[u8],
-) -> Result<serde_json::Value> {
-    let block_data: T = borsh::from_slice(bytes)?;
-    serde_json::to_value(&block_data).map_err(|e| Error::JSON(e.to_string()))
 }

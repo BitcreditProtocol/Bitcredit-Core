@@ -2,8 +2,8 @@ use super::BlockchainType;
 use super::Result;
 use super::bill::BillOpCode;
 use super::block_data::{
-    BlockDataEncoding, EncryptedBlockData, decrypt_v1_block_data, encode_block_data,
-    require_v1_block_data, validate_block_plaintext_hash,
+    EncryptedBlockData, decode_block_data, decrypt_supported_block_data, encode_block_data,
+    validate_block_plaintext_hash,
 };
 use super::{Block, Blockchain};
 use crate::protocol::Country;
@@ -15,7 +15,12 @@ use crate::protocol::SchnorrSignature;
 use crate::protocol::Sha256Hash;
 use crate::protocol::Timestamp;
 use crate::protocol::base::identity_proof::{EmailIdentityProofData, SignedIdentityProof};
-use crate::protocol::blockchain::{Error, borsh_to_json_value};
+use crate::protocol::blockchain::BlockPayloadCodec;
+use crate::protocol::blockchain::Error;
+use crate::protocol::blockchain::payload::decode_payload;
+use crate::protocol::blockchain::payload::encode_payload_for_write;
+use crate::protocol::blockchain::payload::payload_to_json_value;
+use crate::protocol::blockchain::payload::register_payload_codecs;
 use crate::protocol::crypto::{self, BcrKeys};
 use crate::protocol::{Address, City, Zip};
 use crate::protocol::{BlockId, EditOptionalFieldMode};
@@ -23,7 +28,6 @@ use crate::protocol::{Field, ProtocolValidationError, Validate};
 use crate::protocol::{File, OptionalPostalAddress};
 use bcr_common::core::{BillId, NodeId};
 use bitcoin::secp256k1::{PublicKey, SecretKey};
-use borsh::{from_slice, to_vec};
 use borsh_derive::{BorshDeserialize, BorshSerialize};
 use log::{error, warn};
 use serde::{Deserialize, Serialize};
@@ -105,42 +109,68 @@ pub struct IdentityBlockPlaintextWrapper {
 impl IdentityBlockPlaintextWrapper {
     /// This is only used for dev mode
     pub fn to_json_text(&self) -> Result<String> {
-        require_v1_block_data(BlockchainType::Identity, self.block.data())?;
+        let version = self.block.payload_version()?;
+        let op_code = self.block.op_code();
         let mut serialized =
             serde_json::to_value(&self.block).map_err(|e| Error::JSON(e.to_string()))?;
 
-        let block_data: serde_json::Value = match self.block.op_code() {
-            IdentityOpCode::Create => {
-                borsh_to_json_value::<IdentityCreateBlockData>(&self.plaintext_data_bytes)?
-            }
-            IdentityOpCode::Update => {
-                borsh_to_json_value::<IdentityUpdateBlockData>(&self.plaintext_data_bytes)?
-            }
-            IdentityOpCode::InviteSignatory => {
-                borsh_to_json_value::<IdentityInviteSignatoryBlockData>(&self.plaintext_data_bytes)?
-            }
-            IdentityOpCode::AcceptSignatoryInvite => borsh_to_json_value::<
-                IdentityAcceptSignatoryInviteBlockData,
-            >(&self.plaintext_data_bytes)?,
-            IdentityOpCode::RejectSignatoryInvite => borsh_to_json_value::<
-                IdentityRejectSignatoryInviteBlockData,
-            >(&self.plaintext_data_bytes)?,
-            IdentityOpCode::RemoveSignatory => {
-                borsh_to_json_value::<IdentityRemoveSignatoryBlockData>(&self.plaintext_data_bytes)?
-            }
-            IdentityOpCode::SignPersonBill => {
-                borsh_to_json_value::<IdentitySignPersonBillBlockData>(&self.plaintext_data_bytes)?
-            }
-            IdentityOpCode::SignCompanyBill => {
-                borsh_to_json_value::<IdentitySignCompanyBillBlockData>(&self.plaintext_data_bytes)?
-            }
-            IdentityOpCode::CreateCompany => {
-                borsh_to_json_value::<IdentityCreateCompanyBlockData>(&self.plaintext_data_bytes)?
-            }
-            IdentityOpCode::IdentityProof => {
-                borsh_to_json_value::<IdentityProofBlockData>(&self.plaintext_data_bytes)?
-            }
-        };
+        let block_data: serde_json::Value =
+            match self.block.op_code() {
+                IdentityOpCode::Create => payload_to_json_value::<IdentityCreateBlockData>(
+                    op_code,
+                    version,
+                    &self.plaintext_data_bytes,
+                )?,
+                IdentityOpCode::Update => payload_to_json_value::<IdentityUpdateBlockData>(
+                    op_code,
+                    version,
+                    &self.plaintext_data_bytes,
+                )?,
+                IdentityOpCode::InviteSignatory => payload_to_json_value::<
+                    IdentityInviteSignatoryBlockData,
+                >(
+                    op_code, version, &self.plaintext_data_bytes
+                )?,
+                IdentityOpCode::AcceptSignatoryInvite => {
+                    payload_to_json_value::<IdentityAcceptSignatoryInviteBlockData>(
+                        op_code,
+                        version,
+                        &self.plaintext_data_bytes,
+                    )?
+                }
+                IdentityOpCode::RejectSignatoryInvite => {
+                    payload_to_json_value::<IdentityRejectSignatoryInviteBlockData>(
+                        op_code,
+                        version,
+                        &self.plaintext_data_bytes,
+                    )?
+                }
+                IdentityOpCode::RemoveSignatory => payload_to_json_value::<
+                    IdentityRemoveSignatoryBlockData,
+                >(
+                    op_code, version, &self.plaintext_data_bytes
+                )?,
+                IdentityOpCode::SignPersonBill => payload_to_json_value::<
+                    IdentitySignPersonBillBlockData,
+                >(
+                    op_code, version, &self.plaintext_data_bytes
+                )?,
+                IdentityOpCode::SignCompanyBill => payload_to_json_value::<
+                    IdentitySignCompanyBillBlockData,
+                >(
+                    op_code, version, &self.plaintext_data_bytes
+                )?,
+                IdentityOpCode::CreateCompany => payload_to_json_value::<
+                    IdentityCreateCompanyBlockData,
+                >(
+                    op_code, version, &self.plaintext_data_bytes
+                )?,
+                IdentityOpCode::IdentityProof => payload_to_json_value::<IdentityProofBlockData>(
+                    op_code,
+                    version,
+                    &self.plaintext_data_bytes,
+                )?,
+            };
 
         if let Some(obj) = serialized.as_object_mut() {
             obj.insert("data".to_string(), block_data);
@@ -344,6 +374,40 @@ pub enum IdentityBlockPayload {
     IdentityProof(IdentityProofBlockData),
 }
 
+register_payload_codecs! {
+    IdentityOpCode;
+
+    v1 IdentityCreateBlockData =>
+        IdentityOpCode::Create,
+
+    v1 IdentityUpdateBlockData =>
+        IdentityOpCode::Update,
+
+    v1 IdentitySignPersonBillBlockData =>
+        IdentityOpCode::SignPersonBill,
+
+    v1 IdentitySignCompanyBillBlockData =>
+        IdentityOpCode::SignCompanyBill,
+
+    v1 IdentityCreateCompanyBlockData =>
+        IdentityOpCode::CreateCompany,
+
+    v1 IdentityInviteSignatoryBlockData =>
+        IdentityOpCode::InviteSignatory,
+
+    v1 IdentityAcceptSignatoryInviteBlockData =>
+        IdentityOpCode::AcceptSignatoryInvite,
+
+    v1 IdentityRejectSignatoryInviteBlockData =>
+        IdentityOpCode::RejectSignatoryInvite,
+
+    v1 IdentityRemoveSignatoryBlockData =>
+        IdentityOpCode::RemoveSignatory,
+
+    v1 IdentityProofBlockData =>
+        IdentityOpCode::IdentityProof,
+}
+
 impl Block for IdentityBlock {
     type OpCode = IdentityOpCode;
     type BlockDataToHash = IdentityBlockDataToHash;
@@ -445,13 +509,14 @@ impl IdentityBlock {
         keys: &BcrKeys,
         timestamp: Timestamp,
     ) -> Result<Self> {
-        let identity_bytes = to_vec(identity)?;
-        let plaintext_hash = Self::calculate_plaintext_hash(identity)?;
+        let (encoding, identity_bytes) =
+            encode_payload_for_write(&IdentityOpCode::Create, identity)?;
+        let plaintext_hash = Sha256Hash::from_bytes(&identity_bytes);
 
         let encrypted_data = crypto::encrypt_ecies(&identity_bytes, &keys.pub_key())?;
         let serialized_data = encode_block_data(
             BlockchainType::Identity,
-            BlockDataEncoding::Legacy,
+            encoding,
             EncryptedBlockData {
                 ciphertext: encrypted_data,
                 encrypted_chain_key: None,
@@ -613,20 +678,20 @@ impl IdentityBlock {
         Ok(block)
     }
 
-    fn encrypt_data_create_block_and_validate<T: borsh::BorshSerialize>(
+    fn encrypt_data_create_block_and_validate<T: BlockPayloadCodec<OpCode = IdentityOpCode>>(
         previous_block: &Self,
         data: &T,
         keys: &BcrKeys,
         timestamp: Timestamp,
         op_code: IdentityOpCode,
     ) -> Result<Self> {
-        let bytes = to_vec(&data)?;
-        let plaintext_hash = Self::calculate_plaintext_hash(data)?;
+        let (encoding, bytes) = encode_payload_for_write(&op_code, data)?;
+        let plaintext_hash = Sha256Hash::from_bytes(&bytes);
 
         let encrypted_data = crypto::encrypt_ecies(&bytes, &keys.pub_key())?;
         let serialized_data = encode_block_data(
             BlockchainType::Identity,
-            BlockDataEncoding::Legacy,
+            encoding,
             EncryptedBlockData {
                 ciphertext: encrypted_data,
                 encrypted_chain_key: None,
@@ -650,43 +715,57 @@ impl IdentityBlock {
     }
 
     pub fn get_block_data(&self, keys: &BcrKeys) -> Result<IdentityBlockPayload> {
-        let data = self.get_decrypted_block_bytes(keys)?;
-        let result: IdentityBlockPayload = match self.op_code {
-            IdentityOpCode::Create => IdentityBlockPayload::Create(from_slice(&data)?),
-            IdentityOpCode::Update => IdentityBlockPayload::Update(from_slice(&data)?),
+        let (version, bytes) = self.decrypt_payload_bytes(keys)?;
+        let op_code = self.op_code();
+        Ok(match op_code {
+            IdentityOpCode::Create => {
+                IdentityBlockPayload::Create(decode_payload(op_code, version, &bytes)?)
+            }
+            IdentityOpCode::Update => {
+                IdentityBlockPayload::Update(decode_payload(op_code, version, &bytes)?)
+            }
             IdentityOpCode::SignPersonBill => {
-                IdentityBlockPayload::SignPersonalBill(from_slice(&data)?)
+                IdentityBlockPayload::SignPersonalBill(decode_payload(op_code, version, &bytes)?)
             }
             IdentityOpCode::SignCompanyBill => {
-                IdentityBlockPayload::SignCompanyBill(from_slice(&data)?)
+                IdentityBlockPayload::SignCompanyBill(decode_payload(op_code, version, &bytes)?)
             }
             IdentityOpCode::CreateCompany => {
-                IdentityBlockPayload::CreateCompany(from_slice(&data)?)
+                IdentityBlockPayload::CreateCompany(decode_payload(op_code, version, &bytes)?)
             }
             IdentityOpCode::InviteSignatory => {
-                IdentityBlockPayload::InviteSignatory(from_slice(&data)?)
+                IdentityBlockPayload::InviteSignatory(decode_payload(op_code, version, &bytes)?)
             }
-            IdentityOpCode::AcceptSignatoryInvite => {
-                IdentityBlockPayload::AcceptSignatoryInvite(from_slice(&data)?)
-            }
-            IdentityOpCode::RejectSignatoryInvite => {
-                IdentityBlockPayload::RejectSignatoryInvite(from_slice(&data)?)
-            }
+            IdentityOpCode::AcceptSignatoryInvite => IdentityBlockPayload::AcceptSignatoryInvite(
+                decode_payload(op_code, version, &bytes)?,
+            ),
+            IdentityOpCode::RejectSignatoryInvite => IdentityBlockPayload::RejectSignatoryInvite(
+                decode_payload(op_code, version, &bytes)?,
+            ),
             IdentityOpCode::RemoveSignatory => {
-                IdentityBlockPayload::RemoveSignatory(from_slice(&data)?)
+                IdentityBlockPayload::RemoveSignatory(decode_payload(op_code, version, &bytes)?)
             }
             IdentityOpCode::IdentityProof => {
-                IdentityBlockPayload::IdentityProof(from_slice(&data)?)
+                IdentityBlockPayload::IdentityProof(decode_payload(op_code, version, &bytes)?)
             }
-        };
-        Ok(result)
+        })
+    }
+    fn get_decrypted_block_bytes(&self, keys: &BcrKeys) -> Result<Vec<u8>> {
+        let (_, bytes) = self.decrypt_payload_bytes(keys)?;
+        Ok(bytes)
     }
 
-    fn get_decrypted_block_bytes(&self, keys: &BcrKeys) -> Result<Vec<u8>> {
-        decrypt_v1_block_data(
+    pub fn payload_version(&self) -> Result<u16> {
+        let (version, _) = decode_block_data(BlockchainType::Identity, &self.data)?;
+        Ok(version)
+    }
+
+    fn decrypt_payload_bytes(&self, keys: &BcrKeys) -> Result<(u16, Vec<u8>)> {
+        decrypt_supported_block_data(
             BlockchainType::Identity,
             &self.data,
             &keys.get_private_key(),
+            |version| require_supported_payload_version(self.op_code(), version),
         )
     }
 
