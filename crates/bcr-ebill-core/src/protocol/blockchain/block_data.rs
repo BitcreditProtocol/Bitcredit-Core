@@ -102,17 +102,29 @@ fn validate_encrypted_data(chain: BlockchainType, data: &EncryptedBlockData) -> 
     Ok(())
 }
 
-/// Decrypt an encrypted envelope
+/// Decrypts the original payload without interpreting its operation-specific schema
 pub(super) fn decrypt_block_data(
     chain: BlockchainType,
     bytes: &[u8],
     private_key: &SecretKey,
 ) -> Result<(u16, Vec<u8>)> {
+    decrypt_supported_block_data(chain, bytes, private_key, |_| Ok(()))
+}
+
+/// Decrypts a payload after checking that its version is supported by the caller
+pub(super) fn decrypt_supported_block_data(
+    chain: BlockchainType,
+    bytes: &[u8],
+    private_key: &SecretKey,
+    check_version: impl FnOnce(u16) -> Result<()>,
+) -> Result<(u16, Vec<u8>)> {
     let (version, data) = decode_block_data(chain, bytes)?;
+    check_version(version)?;
     let plaintext = crypto::decrypt_ecies(&data.ciphertext, private_key)?;
     Ok((version, plaintext))
 }
 
+#[cfg(test)]
 /// Guard for legacy payloads
 fn require_v1_payload(version: u16) -> Result<()> {
     if version != LEGACY_PAYLOAD_VERSION {
@@ -122,6 +134,7 @@ fn require_v1_payload(version: u16) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn decrypt_v1_block_data(
     chain: BlockchainType,
     bytes: &[u8],
@@ -132,6 +145,7 @@ pub(super) fn decrypt_v1_block_data(
     Ok(crypto::decrypt_ecies(&data.ciphertext, private_key)?)
 }
 
+#[cfg(test)]
 pub(super) fn require_v1_block_data(chain: BlockchainType, bytes: &[u8]) -> Result<()> {
     let (version, _) = decode_block_data(chain, bytes)?;
     require_v1_payload(version)

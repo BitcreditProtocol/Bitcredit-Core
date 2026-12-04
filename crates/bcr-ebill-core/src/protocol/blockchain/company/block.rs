@@ -9,11 +9,14 @@ use crate::protocol::SchnorrSignature;
 use crate::protocol::Sha256Hash;
 use crate::protocol::Timestamp;
 use crate::protocol::base::identity_proof::{EmailIdentityProofData, SignedIdentityProof};
-use crate::protocol::blockchain::BlockchainType;
 use crate::protocol::blockchain::block_data::{
-    BlockDataEncoding, EncryptedBlockData, decrypt_v1_block_data, encode_block_data,
+    EncryptedBlockData, decode_block_data, decrypt_supported_block_data, encode_block_data,
     validate_block_plaintext_hash,
 };
+use crate::protocol::blockchain::payload::{
+    decode_payload, encode_payload_for_write, register_payload_codecs,
+};
+use crate::protocol::blockchain::{BlockPayloadCodec, BlockchainType};
 use crate::protocol::crypto::{self, BcrKeys};
 use crate::protocol::{Address, Country, Zip};
 use crate::protocol::{BlockId, ProtocolValidationError};
@@ -23,7 +26,7 @@ use bcr_common::core::BillId;
 use bcr_common::core::NodeId;
 use bitcoin::base58;
 use bitcoin::secp256k1::{PublicKey, SecretKey};
-use borsh::{from_slice, to_vec};
+use borsh::to_vec;
 use borsh_derive::{BorshDeserialize, BorshSerialize};
 use log::{error, warn};
 use serde::{Deserialize, Serialize};
@@ -165,6 +168,34 @@ pub enum CompanyBlockPayload {
     IdentityProof(CompanyIdentityProofBlockData),
 }
 
+register_payload_codecs! {
+    CompanyOpCode;
+
+    v1 CompanyCreateBlockData =>
+        CompanyOpCode::Create,
+
+    v1 CompanyUpdateBlockData =>
+        CompanyOpCode::Update,
+
+    v1 CompanyInviteSignatoryBlockData =>
+        CompanyOpCode::InviteSignatory,
+
+    v1 CompanyRemoveSignatoryBlockData =>
+        CompanyOpCode::RemoveSignatory,
+
+    v1 CompanySignatoryAcceptInviteBlockData =>
+        CompanyOpCode::SignatoryAcceptInvite,
+
+    v1 CompanySignatoryRejectInviteBlockData =>
+        CompanyOpCode::SignatoryRejectInvite,
+
+    v1 CompanySignCompanyBillBlockData =>
+        CompanyOpCode::SignCompanyBill,
+
+    v1 CompanyIdentityProofBlockData =>
+        CompanyOpCode::IdentityProof,
+}
+
 impl Block for CompanyBlock {
     type OpCode = CompanyOpCode;
     type BlockDataToHash = CompanyBlockDataToHash;
@@ -291,8 +322,9 @@ impl CompanyBlock {
             ));
         }
 
-        let company_bytes = to_vec(company)?;
-        let plaintext_hash = Self::calculate_plaintext_hash(company)?;
+        let (encoding, company_bytes) = encode_payload_for_write(&CompanyOpCode::Create, company)?;
+        let plaintext_hash = Sha256Hash::from_bytes(&company_bytes);
+
         // encrypt data using company pub key
         let encrypted_data = crypto::encrypt_ecies(&company_bytes, &company_keys.pub_key())?;
 
@@ -305,7 +337,7 @@ impl CompanyBlock {
 
         let serialized_data = encode_block_data(
             BlockchainType::Company,
-            BlockDataEncoding::Legacy,
+            encoding,
             EncryptedBlockData {
                 ciphertext: encrypted_data,
                 encrypted_chain_key: Some(encrypted_key),
@@ -474,37 +506,56 @@ impl CompanyBlock {
     }
 
     pub fn get_block_data(&self, company_keys: &BcrKeys) -> Result<CompanyBlockPayload> {
-        let data = self.get_decrypted_block_bytes(company_keys)?;
-        let result: CompanyBlockPayload = match self.op_code {
-            CompanyOpCode::Create => CompanyBlockPayload::Create(from_slice(&data)?),
-            CompanyOpCode::Update => CompanyBlockPayload::Update(from_slice(&data)?),
+        let (version, bytes) = self.decrypt_payload_bytes(company_keys)?;
+        let op_code = self.op_code();
+        Ok(match op_code {
+            CompanyOpCode::Create => {
+                CompanyBlockPayload::Create(decode_payload(op_code, version, &bytes)?)
+            }
+            CompanyOpCode::Update => {
+                CompanyBlockPayload::Update(decode_payload(op_code, version, &bytes)?)
+            }
             CompanyOpCode::InviteSignatory => {
-                CompanyBlockPayload::InviteSignatory(from_slice(&data)?)
+                CompanyBlockPayload::InviteSignatory(decode_payload(op_code, version, &bytes)?)
             }
-            CompanyOpCode::SignatoryAcceptInvite => {
-                CompanyBlockPayload::SignatoryAcceptInvite(from_slice(&data)?)
-            }
-            CompanyOpCode::SignatoryRejectInvite => {
-                CompanyBlockPayload::SignatoryRejectInvite(from_slice(&data)?)
-            }
+            CompanyOpCode::SignatoryAcceptInvite => CompanyBlockPayload::SignatoryAcceptInvite(
+                decode_payload(op_code, version, &bytes)?,
+            ),
+            CompanyOpCode::SignatoryRejectInvite => CompanyBlockPayload::SignatoryRejectInvite(
+                decode_payload(op_code, version, &bytes)?,
+            ),
             CompanyOpCode::RemoveSignatory => {
-                CompanyBlockPayload::RemoveSignatory(from_slice(&data)?)
+                CompanyBlockPayload::RemoveSignatory(decode_payload(op_code, version, &bytes)?)
             }
-            CompanyOpCode::SignCompanyBill => CompanyBlockPayload::SignBill(from_slice(&data)?),
-            CompanyOpCode::IdentityProof => CompanyBlockPayload::IdentityProof(from_slice(&data)?),
-        };
-        Ok(result)
+            CompanyOpCode::SignCompanyBill => {
+                CompanyBlockPayload::SignBill(decode_payload(op_code, version, &bytes)?)
+            }
+            CompanyOpCode::IdentityProof => {
+                CompanyBlockPayload::IdentityProof(decode_payload(op_code, version, &bytes)?)
+            }
+        })
     }
 
     pub(super) fn get_decrypted_block_bytes(&self, company_keys: &BcrKeys) -> Result<Vec<u8>> {
-        decrypt_v1_block_data(
+        let (_, bytes) = self.decrypt_payload_bytes(company_keys)?;
+        Ok(bytes)
+    }
+
+    pub fn payload_version(&self) -> Result<u16> {
+        let (version, _) = decode_block_data(BlockchainType::Company, &self.data)?;
+        Ok(version)
+    }
+
+    fn decrypt_payload_bytes(&self, company_keys: &BcrKeys) -> Result<(u16, Vec<u8>)> {
+        decrypt_supported_block_data(
             BlockchainType::Company,
             &self.data,
             &company_keys.get_private_key(),
+            |version| require_supported_payload_version(self.op_code(), version),
         )
     }
 
-    fn encrypt_data_create_block_and_validate<T: borsh::BorshSerialize>(
+    fn encrypt_data_create_block_and_validate<T: BlockPayloadCodec<OpCode = CompanyOpCode>>(
         company_id: NodeId,
         previous_block: &Self,
         data: &T,
@@ -514,8 +565,8 @@ impl CompanyBlock {
         timestamp: Timestamp,
         op_code: CompanyOpCode,
     ) -> Result<Self> {
-        let bytes = to_vec(&data)?;
-        let plaintext_hash = Self::calculate_plaintext_hash(data)?;
+        let (encoding, bytes) = encode_payload_for_write(&op_code, data)?;
+        let plaintext_hash = Sha256Hash::from_bytes(&bytes);
         // encrypt data using the company pub key
         let encrypted_data = crypto::encrypt_ecies(&bytes, &company_keys.pub_key())?;
 
@@ -533,7 +584,7 @@ impl CompanyBlock {
 
         let serialized_data = encode_block_data(
             BlockchainType::Company,
-            BlockDataEncoding::Legacy,
+            encoding,
             EncryptedBlockData {
                 ciphertext: encrypted_data,
                 encrypted_chain_key: key,

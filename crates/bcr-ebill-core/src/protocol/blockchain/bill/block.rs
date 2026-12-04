@@ -24,16 +24,20 @@ use crate::protocol::crypto::{self, BcrKeys};
 use crate::protocol::{BlockId, Email};
 use crate::protocol::{City, EmailIdentityProofData, SignedIdentityProof};
 
+use crate::protocol::blockchain::BlockPayloadCodec;
 use crate::protocol::blockchain::BlockchainType;
 use crate::protocol::blockchain::block_data::{
-    BlockDataEncoding, EncryptedBlockData, decrypt_v1_block_data, encode_block_data,
+    EncryptedBlockData, decode_block_data, decrypt_supported_block_data, encode_block_data,
     validate_block_plaintext_hash,
+};
+use crate::protocol::blockchain::payload::{
+    decode_payload, encode_payload_for_write, register_payload_codecs,
 };
 use crate::protocol::{BitcoinAddress, File, PostalAddress, ProtocolValidationError, Validate};
 use bcr_common::core::{BillId, NodeId};
 use bitcoin::base58;
 use bitcoin::secp256k1::PublicKey;
-use borsh::{from_slice, to_vec};
+use borsh::to_vec;
 use borsh_derive::{BorshDeserialize, BorshSerialize};
 use log::{error, warn};
 use serde::{Deserialize, Serialize};
@@ -357,6 +361,48 @@ impl Validate for BillRecourseBlockData {
     }
 }
 
+register_payload_codecs! {
+    BillOpCode;
+
+    v1 BillIssueBlockData =>
+        BillOpCode::Issue,
+
+    v1 BillAcceptBlockData =>
+        BillOpCode::Accept,
+
+    v1 BillEndorseBlockData =>
+        BillOpCode::Endorse,
+
+    v1 BillRequestToAcceptBlockData =>
+        BillOpCode::RequestToAccept,
+
+    v1 BillRequestToPayBlockData =>
+        BillOpCode::RequestToPay,
+
+    v1 BillOfferToSellBlockData =>
+        BillOpCode::OfferToSell,
+
+    v1 BillSellBlockData =>
+        BillOpCode::Sell,
+
+    v1 BillMintBlockData =>
+        BillOpCode::Mint,
+
+    v1 BillRejectBlockData =>
+        BillOpCode::RejectToAccept
+        | BillOpCode::RejectToPay
+        | BillOpCode::RejectToPayRecourse,
+
+    v1 BillRejectToBuyBlockData =>
+        BillOpCode::RejectToBuy,
+
+    v1 BillRequestRecourseBlockData =>
+        BillOpCode::RequestRecourse,
+
+    v1 BillRecourseBlockData =>
+        BillOpCode::Recourse,
+}
+
 #[derive(BorshSerialize, BorshDeserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct BillPaymentBlockData {
     pub sum: Sum,
@@ -625,7 +671,9 @@ impl BillBlock {
         bill_keys: &BcrKeys,
         timestamp: Timestamp,
     ) -> Result<Self> {
-        let plaintext_hash = Self::calculate_plaintext_hash(bill)?;
+        let (encoding, issue_data_bytes) = encode_payload_for_write(&BillOpCode::Issue, bill)?;
+        let plaintext_hash = Sha256Hash::from_bytes(&issue_data_bytes);
+
         let key_bytes = to_vec(&bill_keys.get_private_key_string())?;
         // If drawer is a company, use drawer_company_keys for encryption
         let encrypted_key = match drawer_company_keys {
@@ -635,13 +683,10 @@ impl BillBlock {
             }
         };
 
-        let issue_data_bytes = to_vec(bill)?;
-
         let encrypted_data = crypto::encrypt_ecies(&issue_data_bytes, &bill_keys.pub_key())?;
-
         let serialized_data = encode_block_data(
             BlockchainType::Bill,
-            BlockDataEncoding::Legacy,
+            encoding,
             EncryptedBlockData {
                 ciphertext: encrypted_data,
                 encrypted_chain_key: Some(encrypted_key),
@@ -961,7 +1006,7 @@ impl BillBlock {
         Ok(block)
     }
 
-    fn encrypt_data_create_block_and_validate<T: borsh::BorshSerialize>(
+    fn encrypt_data_create_block_and_validate<T: BlockPayloadCodec<OpCode = BillOpCode>>(
         bill_id: BillId,
         previous_block: &Self,
         data: &T,
@@ -972,8 +1017,9 @@ impl BillBlock {
         timestamp: Timestamp,
         op_code: BillOpCode,
     ) -> Result<Self> {
-        let bytes = to_vec(&data)?;
-        let plaintext_hash = Self::calculate_plaintext_hash(data)?;
+        let (encoding, bytes) = encode_payload_for_write(&op_code, data)?;
+        let plaintext_hash = Sha256Hash::from_bytes(&bytes);
+
         // encrypt data using the bill pub key
         let encrypted_data = crypto::encrypt_ecies(&bytes, &bill_keys.pub_key())?;
 
@@ -993,7 +1039,7 @@ impl BillBlock {
 
         let serialized_data = encode_block_data(
             BlockchainType::Bill,
-            BlockDataEncoding::Legacy,
+            encoding,
             EncryptedBlockData {
                 ciphertext: encrypted_data,
                 encrypted_chain_key: key,
@@ -1019,23 +1065,32 @@ impl BillBlock {
         Ok(new_block)
     }
 
-    /// Decrypts the block data using the bill's private key, returning the deserialized data
-    pub fn get_decrypted_block<T: borsh::BorshDeserialize>(
+    /// Decrypt and decode the operation-specific payload
+    pub fn get_decrypted_block<T: BlockPayloadCodec<OpCode = BillOpCode>>(
         &self,
         bill_keys: &BcrKeys,
     ) -> Result<T> {
-        let decrypted_bytes = self.get_decrypted_block_bytes(bill_keys)?;
-        let deserialized = from_slice::<T>(&decrypted_bytes)?;
-        Ok(deserialized)
+        if !T::matches_op_code(self.op_code()) {
+            return Err(Error::InvalidBlockOp);
+        }
+        let (version, bytes) = self.decrypt_payload_bytes(bill_keys)?;
+        decode_payload::<T>(self.op_code(), version, &bytes)
     }
 
-    /// Decrypts a block containing a supported V1 payload
-    pub(super) fn get_decrypted_block_bytes(&self, bill_keys: &BcrKeys) -> Result<Vec<u8>> {
-        decrypt_v1_block_data(
+    /// Decrypt a supported payload, preserving its original serialized bytes
+    fn decrypt_payload_bytes(&self, bill_keys: &BcrKeys) -> Result<(u16, Vec<u8>)> {
+        decrypt_supported_block_data(
             BlockchainType::Bill,
             &self.data,
             &bill_keys.get_private_key(),
+            |version| require_supported_payload_version(self.op_code(), version),
         )
+    }
+
+    /// Returns ORIGINAL plaintext bytes, not a reserialized current-application representation
+    pub(super) fn get_decrypted_block_bytes(&self, bill_keys: &BcrKeys) -> Result<Vec<u8>> {
+        let (_, bytes) = self.decrypt_payload_bytes(bill_keys)?;
+        Ok(bytes)
     }
 
     /// Extracts a list of unique node IDs involved in a block operation.
@@ -1657,6 +1712,12 @@ impl BillBlock {
             }
             Ok(res) => Ok(res),
         }
+    }
+
+    /// This does not establish that the version or the payload is semantically valid
+    pub fn payload_version(&self) -> Result<u16> {
+        let (version, _) = decode_block_data(BlockchainType::Bill, &self.data)?;
+        Ok(version)
     }
 }
 

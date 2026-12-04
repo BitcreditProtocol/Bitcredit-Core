@@ -1,11 +1,8 @@
-use std::collections::HashMap;
-
 use super::Result;
 use super::block::{CompanyBlock, CompanyCreateBlockData};
 use super::{Block, Blockchain, CompanyOpCode};
 use crate::protocol::Timestamp;
-use crate::protocol::blockchain::BlockchainType;
-use crate::protocol::blockchain::block_data::require_v1_block_data;
+use crate::protocol::blockchain::Error;
 use crate::protocol::blockchain::company::CompanyBlockPayload;
 use crate::protocol::blockchain::company::block::{
     CompanyIdentityProofBlockData, CompanyInviteSignatoryBlockData,
@@ -13,12 +10,13 @@ use crate::protocol::blockchain::company::block::{
     CompanySignatoryAcceptInviteBlockData, CompanySignatoryRejectInviteBlockData,
     CompanyUpdateBlockData,
 };
-use crate::protocol::blockchain::{Error, borsh_to_json_value};
+use crate::protocol::blockchain::payload::payload_to_json_value;
 use crate::protocol::crypto::BcrKeys;
 use crate::protocol::{BlockId, Sha256Hash};
 use bcr_common::core::NodeId;
 use borsh_derive::{BorshDeserialize, BorshSerialize};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CompanyBlockchain {
@@ -414,35 +412,52 @@ pub struct CompanyBlockPlaintextWrapper {
 impl CompanyBlockPlaintextWrapper {
     /// This is only used for dev mode
     pub fn to_json_text(&self) -> Result<String> {
-        require_v1_block_data(BlockchainType::Company, self.block.data())?;
+        let version = self.block.payload_version()?;
+        let op_code = self.block.op_code();
         let mut serialized =
             serde_json::to_value(&self.block).map_err(|e| Error::JSON(e.to_string()))?;
 
         let block_data: serde_json::Value = match self.block.op_code() {
-            CompanyOpCode::Create => {
-                borsh_to_json_value::<CompanyCreateBlockData>(&self.plaintext_data_bytes)?
-            }
-            CompanyOpCode::Update => {
-                borsh_to_json_value::<CompanyUpdateBlockData>(&self.plaintext_data_bytes)?
-            }
-            CompanyOpCode::InviteSignatory => {
-                borsh_to_json_value::<CompanyInviteSignatoryBlockData>(&self.plaintext_data_bytes)?
-            }
-            CompanyOpCode::SignatoryAcceptInvite => borsh_to_json_value::<
+            CompanyOpCode::Create => payload_to_json_value::<CompanyCreateBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            CompanyOpCode::Update => payload_to_json_value::<CompanyUpdateBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            CompanyOpCode::InviteSignatory => payload_to_json_value::<
+                CompanyInviteSignatoryBlockData,
+            >(
+                op_code, version, &self.plaintext_data_bytes
+            )?,
+            CompanyOpCode::SignatoryAcceptInvite => payload_to_json_value::<
                 CompanySignatoryAcceptInviteBlockData,
-            >(&self.plaintext_data_bytes)?,
-            CompanyOpCode::SignatoryRejectInvite => borsh_to_json_value::<
+            >(
+                op_code, version, &self.plaintext_data_bytes
+            )?,
+            CompanyOpCode::SignatoryRejectInvite => payload_to_json_value::<
                 CompanySignatoryRejectInviteBlockData,
-            >(&self.plaintext_data_bytes)?,
-            CompanyOpCode::RemoveSignatory => {
-                borsh_to_json_value::<CompanyRemoveSignatoryBlockData>(&self.plaintext_data_bytes)?
-            }
-            CompanyOpCode::SignCompanyBill => {
-                borsh_to_json_value::<CompanySignCompanyBillBlockData>(&self.plaintext_data_bytes)?
-            }
-            CompanyOpCode::IdentityProof => {
-                borsh_to_json_value::<CompanyIdentityProofBlockData>(&self.plaintext_data_bytes)?
-            }
+            >(
+                op_code, version, &self.plaintext_data_bytes
+            )?,
+            CompanyOpCode::RemoveSignatory => payload_to_json_value::<
+                CompanyRemoveSignatoryBlockData,
+            >(
+                op_code, version, &self.plaintext_data_bytes
+            )?,
+            CompanyOpCode::SignCompanyBill => payload_to_json_value::<
+                CompanySignCompanyBillBlockData,
+            >(
+                op_code, version, &self.plaintext_data_bytes
+            )?,
+            CompanyOpCode::IdentityProof => payload_to_json_value::<CompanyIdentityProofBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
         };
 
         if let Some(obj) = serialized.as_object_mut() {
