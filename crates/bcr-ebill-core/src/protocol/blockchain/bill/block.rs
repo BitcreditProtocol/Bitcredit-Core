@@ -24,6 +24,11 @@ use crate::protocol::crypto::{self, BcrKeys};
 use crate::protocol::{BlockId, Email};
 use crate::protocol::{City, EmailIdentityProofData, SignedIdentityProof};
 
+use crate::protocol::blockchain::BlockchainType;
+use crate::protocol::blockchain::block_data::{
+    BlockDataEncoding, EncryptedBlockData, decrypt_v1_block_data, encode_block_data,
+    validate_block_plaintext_hash,
+};
 use crate::protocol::{BitcoinAddress, File, PostalAddress, ProtocolValidationError, Validate};
 use bcr_common::core::{BillId, NodeId};
 use bitcoin::base58;
@@ -543,27 +548,8 @@ impl Block for BillBlock {
         true
     }
 
-    /// We validate the plaintext hash against the plaintext data from the BillBlockData wrapper
     fn validate_plaintext_hash(&self, private_key: &bitcoin::secp256k1::SecretKey) -> bool {
-        match from_slice::<BillBlockData>(self.data()) {
-            Ok(data_wrapper) => match crypto::decrypt_ecies(&data_wrapper.data, private_key) {
-                Ok(decrypted) => self.plaintext_hash() == &Sha256Hash::from_bytes(&decrypted),
-                Err(e) => {
-                    error!(
-                        "Decrypt Error while validating plaintext hash for id {}: {e}",
-                        self.id()
-                    );
-                    false
-                }
-            },
-            Err(e) => {
-                error!(
-                    "Wrapper Deserialize Error while validating plaintext hash for id {}: {e}",
-                    self.id()
-                );
-                false
-            }
-        }
+        validate_block_plaintext_hash(BlockchainType::Bill, self, private_key)
     }
 
     fn get_block_data_to_hash(&self) -> Self::BlockDataToHash {
@@ -578,18 +564,6 @@ impl Block for BillBlock {
             op_code: self.op_code().to_owned(),
         }
     }
-}
-
-/// Structure for the block data of a bill block
-///
-/// - `data` contains the actual data of the block, encrypted using the bill's pub key
-/// - `key` is optional and if set, contains the bill private key encrypted by an identity
-///   pub key (e.g. for Issue the issuer's and Endorse the endorsee's)
-#[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
-pub struct BillBlockData {
-    data: Vec<u8>,
-    // The encrypted, base58 encoded SecretKey
-    key: Option<String>,
 }
 
 impl BillBlock {
@@ -665,11 +639,14 @@ impl BillBlock {
 
         let encrypted_data = crypto::encrypt_ecies(&issue_data_bytes, &bill_keys.pub_key())?;
 
-        let data = BillBlockData {
-            data: encrypted_data,
-            key: Some(encrypted_key),
-        };
-        let serialized_data = to_vec(&data)?;
+        let serialized_data = encode_block_data(
+            BlockchainType::Bill,
+            BlockDataEncoding::Legacy,
+            EncryptedBlockData {
+                ciphertext: encrypted_data,
+                encrypted_chain_key: Some(encrypted_key),
+            },
+        )?;
 
         Self::new(
             bill_id,
@@ -1014,11 +991,14 @@ impl BillBlock {
             key = Some(encrypted_key);
         }
 
-        let data = BillBlockData {
-            data: encrypted_data,
-            key,
-        };
-        let serialized_data = to_vec(&data)?;
+        let serialized_data = encode_block_data(
+            BlockchainType::Bill,
+            BlockDataEncoding::Legacy,
+            EncryptedBlockData {
+                ciphertext: encrypted_data,
+                encrypted_chain_key: key,
+            },
+        )?;
 
         let new_block = Self::new(
             bill_id,
@@ -1049,12 +1029,13 @@ impl BillBlock {
         Ok(deserialized)
     }
 
-    /// Decrypts the block data using the bill's private key, returning the deserialized data
+    /// Decrypts a block containing a supported V1 payload
     pub(super) fn get_decrypted_block_bytes(&self, bill_keys: &BcrKeys) -> Result<Vec<u8>> {
-        let block_data: BillBlockData = from_slice(&self.data)?;
-        let decrypted_bytes =
-            crypto::decrypt_ecies(&block_data.data, &bill_keys.get_private_key())?;
-        Ok(decrypted_bytes)
+        decrypt_v1_block_data(
+            BlockchainType::Bill,
+            &self.data,
+            &bill_keys.get_private_key(),
+        )
     }
 
     /// Extracts a list of unique node IDs involved in a block operation.

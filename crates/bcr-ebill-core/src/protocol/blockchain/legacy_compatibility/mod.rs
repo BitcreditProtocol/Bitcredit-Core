@@ -1,21 +1,30 @@
 //! Golden tests for the pre-versioning blockchain wire format
 //! Never regenerate legacy fixtures to make a new reader pass
 
+use super::Error;
+use super::bill::BillBlock;
 use super::bill::block::{
     BillMintBlockData, BillOfferToSellBlockData, BillRecourseReasonBlockData,
     BillRequestRecourseBlockData, BillRequestToPayBlockData, ContactType,
 };
 use super::bill::chain::BillBlockPlaintextWrapper;
 use super::bill::{BillBlockchain, BillOpCode, BillToShareWithExternalParty};
+use super::block_data::{
+    BlockDataEncoding, LEGACY_PAYLOAD_VERSION, decode_block_data, decrypt_v1_block_data,
+    encode_block_data,
+};
 use super::company::CompanyBlockPayload;
+use super::company::block::CompanyBlock;
 use super::company::block::SignatoryType;
 use super::company::chain::CompanyBlockPlaintextWrapper;
 use super::company::{CompanyBlockchain, CompanyOpCode};
+use super::identity::IdentityBlock;
 use super::identity::{
     IdentityBlockPayload, IdentityBlockPlaintextWrapper, IdentityBlockchain, IdentityOpCode,
     IdentityType,
 };
 use super::{Block, Blockchain, BlockchainType};
+use crate::protocol::SchnorrSignature;
 use crate::protocol::crypto::BcrKeys;
 use crate::protocol::{EditOptionalFieldMode, SecretKey, Sha256Hash};
 use borsh::{BorshDeserialize, BorshSerialize, from_slice, to_vec};
@@ -356,4 +365,258 @@ fn legacy_tampering_is_detected() {
         blocks[0].block.plaintext_hash(),
         &Sha256Hash::from_bytes(&plaintext)
     );
+}
+
+fn check_encrypted_container<B: Block>(
+    chain: BlockchainType,
+    block: &B,
+    plaintext: &[u8],
+    keys: &BcrKeys,
+) {
+    let (version, data) = decode_block_data(chain, block.data()).unwrap();
+    assert_eq!(version, LEGACY_PAYLOAD_VERSION);
+    // Re-encoding the legacy container must reproduce the exact original bytes, including wrapped keys
+    let legacy = encode_block_data(chain, BlockDataEncoding::Legacy, data.clone()).unwrap();
+    assert_eq!(legacy.as_slice(), block.data());
+
+    // The same ciphertext can be represented in a versioned envelope without modifying plaintext
+    let framed = encode_block_data(
+        chain,
+        BlockDataEncoding::Versioned { payload_version: 1 },
+        data.clone(),
+    )
+    .unwrap();
+    assert_eq!(decode_block_data(chain, &framed).unwrap(), (1, data));
+    let decrypted = decrypt_v1_block_data(chain, &framed, &keys.get_private_key()).unwrap();
+    assert_eq!(decrypted.as_slice(), plaintext);
+}
+
+#[test]
+fn legacy_encrypted_containers_roundtrip() {
+    let bill: Vec<BillBlockPlaintextWrapper> = read_borsh("bill.borsh");
+    let bill_keys = fixture_keys(3);
+    for wrapper in &bill {
+        check_encrypted_container(
+            BlockchainType::Bill,
+            &wrapper.block,
+            &wrapper.plaintext_data_bytes,
+            &bill_keys,
+        );
+    }
+    let company: Vec<CompanyBlockPlaintextWrapper> = read_borsh("company.borsh");
+    let company_keys = fixture_keys(4);
+    for wrapper in &company {
+        check_encrypted_container(
+            BlockchainType::Company,
+            &wrapper.block,
+            &wrapper.plaintext_data_bytes,
+            &company_keys,
+        );
+    }
+    let identity: Vec<IdentityBlockPlaintextWrapper> = read_borsh("identity.borsh");
+    let identity_keys = fixture_keys(1);
+    for wrapper in &identity {
+        check_encrypted_container(
+            BlockchainType::Identity,
+            &wrapper.block,
+            &wrapper.plaintext_data_bytes,
+            &identity_keys,
+        );
+    }
+}
+
+#[test]
+fn version_header_is_part_of_signed_block_hash() {
+    let original: Vec<BillBlockPlaintextWrapper> = read_borsh("bill.borsh");
+    let alice = fixture_keys(1);
+    let bill_keys = fixture_keys(3);
+    let mut block = original[0].block.clone();
+    block.data = frame_legacy_data(BlockchainType::Bill, &block.data, 1);
+    block.hash = BillBlock::calculate_hash(block.get_block_data_to_hash()).unwrap();
+    block.signature = SchnorrSignature::sign_aggregated(
+        &block.hash,
+        &[alice.get_private_key(), bill_keys.get_private_key()],
+    )
+    .unwrap();
+    assert!(block.validate_hash());
+    assert!(block.verify());
+    // Change the payload version from 1 to 2, leaving ciphertext and plaintext untouched
+    block.data[6] = 2;
+    assert!(!block.validate_hash());
+    // Recalculating the hash is insufficient - original signature no longer matches
+    block.hash = BillBlock::calculate_hash(block.get_block_data_to_hash()).unwrap();
+    assert!(!block.verify());
+}
+
+// mixed legacy and versioned chains
+
+fn frame_legacy_data(chain: BlockchainType, bytes: &[u8], payload_version: u16) -> Vec<u8> {
+    let (_, encrypted) = decode_block_data(chain, bytes).unwrap();
+    encode_block_data(
+        chain,
+        BlockDataEncoding::Versioned { payload_version },
+        encrypted,
+    )
+    .unwrap()
+}
+
+#[test]
+fn versioned_bill_block_extends_legacy_chain() {
+    let original: Vec<BillBlockPlaintextWrapper> = read_borsh("bill.borsh");
+    let bill_keys = fixture_keys(3);
+    let bob = fixture_keys(2);
+    for version in [1, 2] {
+        let mut wrapper = original[1].clone();
+        wrapper.block.data = frame_legacy_data(BlockchainType::Bill, &wrapper.block.data, version);
+        wrapper.block.hash =
+            BillBlock::calculate_hash(wrapper.block.get_block_data_to_hash()).unwrap();
+        wrapper.block.signature = SchnorrSignature::sign_aggregated(
+            &wrapper.block.hash,
+            &[bob.get_private_key(), bill_keys.get_private_key()],
+        )
+        .unwrap();
+        assert!(wrapper.block.validate_hash());
+        assert!(wrapper.block.verify());
+        assert!(
+            wrapper
+                .block
+                .validate_plaintext_hash(&bill_keys.get_private_key(),)
+        );
+        let chain =
+            BillBlockchain::new_from_blocks(vec![original[0].block.clone(), wrapper.block.clone()])
+                .unwrap();
+        assert!(chain.is_chain_valid());
+        if version == 1 {
+            let (_, action) = wrapper.block.verify_and_get_signer(&bill_keys).unwrap();
+            assert_eq!(action.unwrap().op_code(), BillOpCode::Accept);
+            let exported = chain
+                .get_chain_with_plaintext_block_data(&bill_keys)
+                .unwrap();
+            assert_eq!(
+                exported[1].plaintext_data_bytes,
+                original[1].plaintext_data_bytes
+            );
+            wrapper.get_history().unwrap();
+            wrapper.to_json_text().unwrap();
+        } else {
+            assert!(matches!(
+                wrapper.block.verify_and_get_signer(&bill_keys),
+                Err(Error::UnsupportedBlockPayloadVersion { version: 2 })
+            ));
+            assert!(matches!(
+                wrapper.get_history(),
+                Err(Error::UnsupportedBlockPayloadVersion { version: 2 })
+            ));
+            assert!(matches!(
+                wrapper.to_json_text(),
+                Err(Error::UnsupportedBlockPayloadVersion { version: 2 })
+            ));
+        }
+    }
+}
+
+#[test]
+fn versioned_company_block_extends_legacy_chain() {
+    let original: Vec<CompanyBlockPlaintextWrapper> = read_borsh("company.borsh");
+    let company_keys = fixture_keys(4);
+    let alice = fixture_keys(1);
+    for version in [1, 2] {
+        let mut wrapper = original[1].clone();
+        wrapper.block.data =
+            frame_legacy_data(BlockchainType::Company, &wrapper.block.data, version);
+        wrapper.block.hash =
+            CompanyBlock::calculate_hash(wrapper.block.get_block_data_to_hash()).unwrap();
+        wrapper.block.signature = SchnorrSignature::sign_aggregated(
+            &wrapper.block.hash,
+            &[alice.get_private_key(), company_keys.get_private_key()],
+        )
+        .unwrap();
+        assert!(wrapper.block.validate_hash());
+        assert!(wrapper.block.verify());
+        assert!(
+            wrapper
+                .block
+                .validate_plaintext_hash(&company_keys.get_private_key(),)
+        );
+        let chain = CompanyBlockchain::new_from_blocks(vec![
+            original[0].block.clone(),
+            wrapper.block.clone(),
+        ])
+        .unwrap();
+        assert!(chain.is_chain_valid());
+        if version == 1 {
+            assert!(matches!(
+                wrapper.block.get_block_data(&company_keys),
+                Ok(CompanyBlockPayload::Update(_))
+            ));
+            wrapper.block.verify_and_get_signer(&company_keys).unwrap();
+            let exported = chain
+                .get_chain_with_plaintext_block_data(&company_keys)
+                .unwrap();
+            assert_eq!(
+                exported[1].plaintext_data_bytes,
+                original[1].plaintext_data_bytes
+            );
+            wrapper.to_json_text().unwrap();
+        } else {
+            assert!(matches!(
+                wrapper.block.get_block_data(&company_keys),
+                Err(Error::UnsupportedBlockPayloadVersion { version: 2 })
+            ));
+            assert!(matches!(
+                wrapper.to_json_text(),
+                Err(Error::UnsupportedBlockPayloadVersion { version: 2 })
+            ));
+        }
+    }
+}
+
+#[test]
+fn versioned_identity_block_extends_legacy_chain() {
+    let original: Vec<IdentityBlockPlaintextWrapper> = read_borsh("identity.borsh");
+    let keys = fixture_keys(1);
+    for version in [1, 2] {
+        let mut wrapper = original[1].clone();
+        wrapper.block.data =
+            frame_legacy_data(BlockchainType::Identity, &wrapper.block.data, version);
+        wrapper.block.hash =
+            IdentityBlock::calculate_hash(wrapper.block.get_block_data_to_hash()).unwrap();
+        wrapper.block.signature =
+            SchnorrSignature::sign(&wrapper.block.hash, &keys.get_private_key()).unwrap();
+        assert!(wrapper.block.validate_hash());
+        assert!(wrapper.block.verify());
+        assert!(
+            wrapper
+                .block
+                .validate_plaintext_hash(&keys.get_private_key(),)
+        );
+        let chain = IdentityBlockchain::new_from_blocks(vec![
+            original[0].block.clone(),
+            wrapper.block.clone(),
+        ])
+        .unwrap();
+        assert!(chain.is_chain_valid());
+        if version == 1 {
+            assert!(matches!(
+                wrapper.block.get_block_data(&keys),
+                Ok(IdentityBlockPayload::Update(_))
+            ));
+            wrapper.block.verify_and_get_signer(&keys).unwrap();
+            let exported = chain.get_chain_with_plaintext_block_data(&keys).unwrap();
+            assert_eq!(
+                exported[1].plaintext_data_bytes,
+                original[1].plaintext_data_bytes
+            );
+            wrapper.to_json_text().unwrap();
+        } else {
+            assert!(matches!(
+                wrapper.block.get_block_data(&keys),
+                Err(Error::UnsupportedBlockPayloadVersion { version: 2 })
+            ));
+            assert!(matches!(
+                wrapper.to_json_text(),
+                Err(Error::UnsupportedBlockPayloadVersion { version: 2 })
+            ));
+        }
+    }
 }
