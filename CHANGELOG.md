@@ -13,6 +13,8 @@
         * Freeze the legacy wire representation as `BillIssueBlockDataV1`
         * Implement the `BlockPayloadCodec` for `BillIssueBlockData`, supporting versions [1, 2] and using `BillIssueBlockDataV2`
         * Then we can decode the legacy and current models and upcast the old ones to the same `BillIssueBlockData`
+* Add handling for blocks with an unsupported version
+    * If we detect a block that looks structurally valid, but that has an unsupported version, we don't permanently reject it, but rather temporarily reject it as transient, so it can be applied after the user upgrades to the latest version (if it's a valid block then)
 
 # 0.6.2
 

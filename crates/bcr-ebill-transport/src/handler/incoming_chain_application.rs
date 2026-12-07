@@ -595,20 +595,34 @@ pub(crate) fn validate_incoming_block_integrity<B: Block>(block: &B) -> Result<(
 }
 
 /// Only use for errors originating from validation of immutable remote block data, with already established correct chain keys
-pub(crate) fn map_remote_block_data_error(error: impl std::fmt::Display) -> crate::Error {
-    InvalidIncomingBlock::InvalidAction(format!("Invalid remote block data: {error}")).into()
+pub(crate) fn map_remote_block_data_error(
+    error: bcr_ebill_core::protocol::blockchain::Error,
+) -> crate::Error {
+    use bcr_ebill_core::protocol::blockchain::Error as BlockError;
+    match error {
+        BlockError::UnsupportedBlockDataEnvelopeVersion { version } => {
+            crate::Error::UnsupportedBlockDataEnvelopeVersion { version }
+        }
+        BlockError::UnsupportedBlockPayloadVersion { version } => {
+            crate::Error::UnsupportedBlockPayloadVersion { version }
+        }
+        error => InvalidIncomingBlock::InvalidAction(format!("Invalid remote block data: {error}"))
+            .into(),
+    }
 }
 
 /// Validate the plaintext commitment of a remote block
 pub(crate) fn validate_remote_plaintext<B: Block>(block: &B, keys: &BcrKeys) -> Result<()> {
-    if !block.validate_plaintext_hash(&keys.get_private_key()) {
+    let valid = block
+        .try_validate_plaintext_hash(&keys.get_private_key())
+        .map_err(map_remote_block_data_error)?;
+    if !valid {
         return Err(InvalidIncomingBlock::InvalidAction(format!(
             "Invalid plaintext or plaintext hash for block {}",
             block.id(),
         ))
         .into());
     }
-
     Ok(())
 }
 
@@ -1026,6 +1040,49 @@ mod tests {
             let result = map_block_signer_error(error);
             assert!(matches!(&result, crate::Error::InvalidIncomingBlock(_),));
             assert!(valid_fork_step::<()>(Err(result)).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn unsupported_block_versions_remain_retryable() {
+        for map in [
+            map_remote_block_data_error as fn(BlockError) -> crate::Error,
+            map_block_signer_error,
+        ] {
+            for error in [
+                BlockError::UnsupportedBlockDataEnvelopeVersion { version: 2 },
+                BlockError::UnsupportedBlockPayloadVersion { version: 258 },
+            ] {
+                let envelope = matches!(
+                    &error,
+                    BlockError::UnsupportedBlockDataEnvelopeVersion { .. }
+                );
+                let mapped = map(error);
+                // Preserve the actual error category and version
+                assert!(matches!(
+                    (&mapped, envelope),
+                    (
+                        crate::Error::UnsupportedBlockDataEnvelopeVersion { version: 2 },
+                        true,
+                    ) | (
+                        crate::Error::UnsupportedBlockPayloadVersion { version: 258 },
+                        false,
+                    )
+                ));
+                // Do not classify the candidate as rejected
+                let result = classify_verified_application_result(Err(mapped));
+                assert!(matches!(
+                    &result,
+                    Err(e) if e.is_unsupported_block_version()
+                ));
+
+                // Fork validation must not interpret this as an invalid block and truncate the branch
+                let result = valid_fork_step(result);
+                assert!(matches!(
+                    result,
+                    Err(e) if e.is_unsupported_block_version()
+                ));
+            }
         }
     }
 

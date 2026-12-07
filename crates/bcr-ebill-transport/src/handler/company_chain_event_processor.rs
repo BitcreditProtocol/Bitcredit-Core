@@ -192,6 +192,9 @@ impl CompanyChainEventProcessorApi for CompanyChainEventProcessor {
                         &identity,
                     ) {
                         Ok(prepared) => prepared,
+                        Err(e) if e.is_unsupported_block_version() => {
+                            return Err(e);
+                        }
                         Err(e) => {
                             debug!(
                                 "Company chain candidate could not produce a valid genesis for {company_id}: {e}"
@@ -472,6 +475,9 @@ impl CompanyChainEventProcessorApi for CompanyChainEventProcessor {
                         )
                         .into(),
                     ));
+                }
+                if let Err(e) = validate_remote_plaintext(&block, &keys) {
+                    return classify_verified_application_result(Err(e));
                 }
                 let payload = match block.get_block_data(&keys) {
                     Ok(payload) => payload,
@@ -1190,6 +1196,9 @@ impl CompanyChainEventProcessor {
                     chain = candidate_chain;
                     company = candidate_company;
                     prepared_blocks.push(prepared);
+                }
+                Err(e) if e.is_unsupported_block_version() => {
+                    return Err(e);
                 }
                 Err(e) => {
                     warn!(
@@ -4575,7 +4584,27 @@ pub mod tests {
         company_fork_choice_case(ForkChoiceCase::ForegroundMissingQuorum).await;
     }
 
+    #[tokio::test]
+    async fn framed_v1_company_branch_applies() {
+        company_fork_choice_case_with_version(ForkChoiceCase::BothVerified, Some((1, 1))).await;
+    }
+
+    #[tokio::test]
+    async fn unsupported_company_branch_is_not_truncated() {
+        for version in [(1, 2), (2, 1)] {
+            company_fork_choice_case_with_version(ForkChoiceCase::BothVerified, Some(version))
+                .await;
+        }
+    }
+
     async fn company_fork_choice_case(case: ForkChoiceCase) {
+        company_fork_choice_case_with_version(case, None).await;
+    }
+
+    async fn company_fork_choice_case_with_version(
+        case: ForkChoiceCase,
+        version: Option<(u8, u16)>,
+    ) {
         // Integration test using real SQLITE
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("company-invite.sqlite");
@@ -4826,12 +4855,21 @@ pub mod tests {
             update_company_block_with_name(Some(Name::new("Alternative branch").unwrap()));
         let b4 =
             get_company_update_block(company_id.clone(), previous, &creator_keys, &keys, &b4_data);
-        let (a4, b4) =
+        let (a4, mut b4) =
             if compare_block_chains(std::slice::from_ref(&a4), std::slice::from_ref(&b4)).is_gt() {
                 (b4, a4)
             } else {
                 (a4, b4)
             };
+        if let Some((envelope_version, payload_version)) = version {
+            frame_company_block_for_test(
+                &mut b4,
+                envelope_version,
+                payload_version,
+                &creator_keys,
+                &keys,
+            );
+        }
         // Extend branch B, making it longer than branch A
         let b5_data =
             update_company_block_with_name(Some(Name::new("Alternative extension").unwrap()));
@@ -4901,6 +4939,80 @@ pub mod tests {
                         .unwrap();
                 }
                 assert_eq!(verifier.verify_due_once().await.unwrap(), 3,);
+                if let Some((envelope_version, payload_version)) =
+                    version.filter(|(envelope, payload)| *envelope != 1 || *payload != 1)
+                {
+                    // The normal application path must preserve the unsupported-version error
+                    let result = processor
+                        .apply_verified_block(&company_id, b4.clone(), keys.clone())
+                        .await;
+
+                    if envelope_version != 1 {
+                        assert!(matches!(
+                            result,
+                            Err(Error::UnsupportedBlockDataEnvelopeVersion {
+                                version,
+                            }) if version == envelope_version
+                        ));
+                    } else {
+                        assert!(matches!(
+                            result,
+                            Err(Error::UnsupportedBlockPayloadVersion {
+                                version,
+                            }) if version == payload_version
+                        ));
+                    }
+
+                    // The preferred branch cannot be fully validated
+                    let selection = processor
+                        .preferred_verified_branch(
+                            &company_id,
+                            &[(0, a4.clone()), (1, b4.clone()), (2, b5.clone())],
+                            &keys,
+                        )
+                        .await;
+                    assert!(matches!(
+                        selection,
+                        Err(e) if e.is_unsupported_block_version()
+                    ));
+                    // The actual incoming worker must defer the affected chain instead of committing the shorter alternative
+                    assert_eq!(verifier.apply_due_once().await.unwrap(), 3,);
+
+                    let persisted = chain_store.get_chain(&company_id).await.unwrap();
+                    assert_eq!(persisted.blocks().len(), 3);
+                    assert_eq!(persisted.get_latest_block().hash(), blocks[2].hash(),);
+
+                    let status = incoming_store
+                        .get_chain_queue_status("company", &company_id.to_string())
+                        .await
+                        .unwrap();
+                    assert_eq!(status.applied, 3);
+                    assert_eq!(status.verified, 3);
+                    assert_eq!(status.rejected, 0);
+                    assert_eq!(status.conflicting_forks, 0);
+                    assert_eq!(status.transient_application_failures, 3);
+
+                    // Every candidate keeps its original signed event and quorum policy
+                    let waiting = incoming_store
+                        .get_verified_candidates(Timestamp::now() + Duration::from_secs(600), 16)
+                        .await
+                        .unwrap();
+
+                    assert_eq!(waiting.len(), 3);
+
+                    for candidate in [&candidate_a4, &candidate_b4, &candidate_b5] {
+                        let retained = waiting
+                            .iter()
+                            .find(|c| c.event.id == candidate.event.id)
+                            .unwrap();
+
+                        assert_eq!(retained.event, candidate.event);
+                        assert_eq!(retained.relays, candidate.relays);
+                        assert_eq!(retained.required_relays, candidate.required_relays,);
+                    }
+
+                    return;
+                }
                 // Force A to be the only currently due candidate
                 // The chain-scoped selection query must still see B/C
                 let future = Timestamp::now() + Duration::from_secs(600);
@@ -5096,6 +5208,31 @@ pub mod tests {
             .unwrap();
         assert_eq!(persisted.blocks().len(), expected_height,);
         assert_eq!(persisted.get_latest_block().hash(), expected_tip,);
+    }
+
+    fn frame_company_block_for_test(
+        block: &mut CompanyBlock,
+        envelope_version: u8,
+        payload_version: u16,
+        signer_keys: &BcrKeys,
+        company_keys: &BcrKeys,
+    ) {
+        // The historical company container is identical to the framed V1 envelope's encrypted body
+        let mut data = vec![0, 0, 0, 0, 0xff, envelope_version];
+        data.extend_from_slice(&payload_version.to_le_bytes());
+        data.extend_from_slice(&block.data);
+        block.data = data;
+        block.hash = CompanyBlock::calculate_hash(block.get_block_data_to_hash()).unwrap();
+        block.signature = bcr_ebill_core::protocol::SchnorrSignature::sign_aggregated(
+            &block.hash,
+            &[
+                signer_keys.get_private_key(),
+                company_keys.get_private_key(),
+            ],
+        )
+        .unwrap();
+        assert!(block.validate_hash());
+        assert!(block.verify());
     }
 
     #[tokio::test]

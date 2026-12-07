@@ -81,6 +81,22 @@ pub enum Error {
 
     #[error("Invalid incoming block: {0}")]
     InvalidIncomingBlock(#[from] InvalidIncomingBlock),
+
+    #[error("Unsupported block data envelope version: {version}")]
+    UnsupportedBlockDataEnvelopeVersion { version: u8 },
+
+    #[error("Unsupported block payload version: {version}")]
+    UnsupportedBlockPayloadVersion { version: u16 },
+}
+
+impl Error {
+    pub fn is_unsupported_block_version(&self) -> bool {
+        matches!(
+            self,
+            Self::UnsupportedBlockDataEnvelopeVersion { .. }
+                | Self::UnsupportedBlockPayloadVersion { .. }
+        )
+    }
 }
 
 impl From<ProtocolValidationError> for Error {

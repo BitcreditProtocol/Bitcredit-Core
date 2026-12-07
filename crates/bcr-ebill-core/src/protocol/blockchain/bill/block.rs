@@ -28,7 +28,7 @@ use crate::protocol::blockchain::BlockPayloadCodec;
 use crate::protocol::blockchain::BlockchainType;
 use crate::protocol::blockchain::block_data::{
     EncryptedBlockData, decode_block_data, decrypt_supported_block_data, encode_block_data,
-    validate_block_plaintext_hash,
+    try_validate_block_plaintext_hash,
 };
 use crate::protocol::blockchain::payload::{
     decode_payload, encode_payload_for_write, register_payload_codecs,
@@ -594,8 +594,11 @@ impl Block for BillBlock {
         true
     }
 
-    fn validate_plaintext_hash(&self, private_key: &bitcoin::secp256k1::SecretKey) -> bool {
-        validate_block_plaintext_hash(BlockchainType::Bill, self, private_key)
+    fn try_validate_plaintext_hash(
+        &self,
+        private_key: &bitcoin::secp256k1::SecretKey,
+    ) -> Result<bool> {
+        try_validate_block_plaintext_hash(BlockchainType::Bill, self, private_key)
     }
 
     fn get_block_data_to_hash(&self) -> Self::BlockDataToHash {

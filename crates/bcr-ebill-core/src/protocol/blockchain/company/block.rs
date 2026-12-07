@@ -11,7 +11,7 @@ use crate::protocol::Timestamp;
 use crate::protocol::base::identity_proof::{EmailIdentityProofData, SignedIdentityProof};
 use crate::protocol::blockchain::block_data::{
     EncryptedBlockData, decode_block_data, decrypt_supported_block_data, encode_block_data,
-    validate_block_plaintext_hash,
+    try_validate_block_plaintext_hash,
 };
 use crate::protocol::blockchain::payload::{
     decode_payload, encode_payload_for_write, register_payload_codecs,
@@ -240,8 +240,8 @@ impl Block for CompanyBlock {
         true
     }
 
-    fn validate_plaintext_hash(&self, private_key: &SecretKey) -> bool {
-        validate_block_plaintext_hash(BlockchainType::Company, self, private_key)
+    fn try_validate_plaintext_hash(&self, private_key: &SecretKey) -> Result<bool> {
+        try_validate_block_plaintext_hash(BlockchainType::Company, self, private_key)
     }
 
     fn get_block_data_to_hash(&self) -> Self::BlockDataToHash {

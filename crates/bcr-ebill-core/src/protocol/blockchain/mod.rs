@@ -129,7 +129,28 @@ pub trait Block {
     fn public_key(&self) -> &PublicKey;
     fn validate(&self) -> bool;
     fn get_block_data_to_hash(&self) -> Self::BlockDataToHash;
-    fn validate_plaintext_hash(&self, private_key: &bitcoin::secp256k1::SecretKey) -> bool;
+
+    /// Validates the original plaintext commitment
+    /// Returns false for a plaintext hash mismatch and an error when the encrypted data cannot be interpreted or decrypted
+    fn try_validate_plaintext_hash(
+        &self,
+        private_key: &bitcoin::secp256k1::SecretKey,
+    ) -> Result<bool>;
+
+    /// Convenience method for callers that only need a boolean integrity result
+    fn validate_plaintext_hash(&self, private_key: &bitcoin::secp256k1::SecretKey) -> bool {
+        match self.try_validate_plaintext_hash(private_key) {
+            Ok(valid) => valid,
+            Err(e) => {
+                log::error!(
+                    "Error validating plaintext hash for block {}: {e}",
+                    self.id(),
+                );
+
+                false
+            }
+        }
+    }
 
     /// Calculates the hash over the data to hash for this block
     fn calculate_hash(block_data_to_hash: Self::BlockDataToHash) -> Result<Sha256Hash> {

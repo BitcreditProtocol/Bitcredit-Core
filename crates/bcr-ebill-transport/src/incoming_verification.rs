@@ -2579,6 +2579,144 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unsupported_version_candidate_survives_upgrade() {
+        for envelope in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let db_path = dir.path().join("unsupported-version-restart.sqlite");
+            let encryption = Arc::new(EncryptionContext::new(BcrKeys::new()));
+            let db = SqlitePersistence::open(SqliteConfig::new(db_path.clone()))
+                .await
+                .unwrap();
+            let store = Arc::new(db.incoming_propagation_store(encryption.clone()));
+            let candidate = gap_candidate(chain_event("test-chain", None));
+            let event_id = candidate.event.id;
+            let id = event_id.to_string();
+            store
+                .upsert_candidate(&candidate, Timestamp::zero())
+                .await
+                .unwrap();
+            // Establish quorum through the normal verifier
+            let mut transport = MockNotificationJsonTransport::new();
+            transport
+                .expect_has_connected_read_relay()
+                .returning(|| true);
+            transport
+                .expect_event_available_on_relay()
+                .times(candidate.relays.len())
+                .returning(move |id, _| {
+                    assert_eq!(id, event_id);
+                    Ok(true)
+                });
+            transport.expect_fetch_event_from_relay().never();
+            // The installed application does not yet support this block's version
+            let mut application = MockIncomingChainApplicationApi::new();
+            application
+                .expect_preferred_verified_branch()
+                .returning(|_| Ok(Vec::new()));
+            application
+                .expect_apply_verified_chain_event()
+                .once()
+                .withf(move |candidate| candidate.event.id == event_id)
+                .returning(move |_| {
+                    Err(if envelope {
+                        Error::UnsupportedBlockDataEnvelopeVersion { version: 2 }
+                    } else {
+                        Error::UnsupportedBlockPayloadVersion { version: 2 }
+                    })
+                });
+            let verifier = IncomingPropagationVerifier::new(
+                store.clone(),
+                Arc::new(transport),
+                Arc::new(application),
+            );
+            assert_eq!(verifier.verify_due_once().await.unwrap(), 1,);
+            assert_eq!(verifier.apply_due_once().await.unwrap(), 1,);
+            let status = store
+                .get_chain_queue_status(&candidate.chain_type, &candidate.chain_id)
+                .await
+                .unwrap();
+
+            assert_eq!(status.applied, 0);
+            assert_eq!(status.verified, 1);
+            assert_eq!(status.rejected, 0);
+            assert_eq!(status.transient_application_failures, 1);
+            // A retry is scheduled rather than immediately occupying the next application pass
+            assert!(
+                store
+                    .get_verified_candidates(Timestamp::now(), 16,)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+
+            // Shut down and reopen the same database using the same account encryption context
+            drop(verifier);
+            drop(store);
+            db.close().await;
+            let reopened = SqlitePersistence::open(SqliteConfig::new(db_path))
+                .await
+                .unwrap();
+            let store = Arc::new(reopened.incoming_propagation_store(encryption));
+            let waiting = store
+                .get_verified_candidates(Timestamp::now() + Duration::from_secs(600), 16)
+                .await
+                .unwrap();
+            assert_eq!(waiting.len(), 1);
+            assert_eq!(waiting[0].event, candidate.event);
+            assert_eq!(waiting[0].relays, candidate.relays);
+            assert_eq!(waiting[0].required_relays, candidate.required_relays,);
+            assert_eq!(waiting[0].application_attempts, 1,);
+
+            // Simulate the scheduled retry becoming pending
+            store
+                .mark_application_deferred(
+                    &id,
+                    Some(Timestamp::zero()),
+                    ApplicationWaitReason::Transient,
+                    "test: retry after application upgrade",
+                )
+                .await
+                .unwrap();
+
+            // The upgraded application understands this version
+            let mut upgraded_application = MockIncomingChainApplicationApi::new();
+            upgraded_application
+                .expect_preferred_verified_branch()
+                .returning(|_| Ok(Vec::new()));
+            upgraded_application
+                .expect_apply_verified_chain_event()
+                .once()
+                .withf(move |candidate| candidate.event.id == event_id)
+                .returning(|_| Ok(IncomingChainApplyResult::Applied));
+
+            // The original relay quorum does not need to be established again
+            let mut transport = MockNotificationJsonTransport::new();
+            transport.expect_event_available_on_relay().never();
+            transport.expect_fetch_event_from_relay().never();
+            let verifier = IncomingPropagationVerifier::new(
+                store.clone(),
+                Arc::new(transport),
+                Arc::new(upgraded_application),
+            );
+            assert_eq!(verifier.apply_due_once().await.unwrap(), 1,);
+            let status = store
+                .get_chain_queue_status(&candidate.chain_type, &candidate.chain_id)
+                .await
+                .unwrap();
+            assert_eq!(status.applied, 1);
+            assert_eq!(status.verified, 0);
+            assert_eq!(status.rejected, 0);
+            assert_eq!(status.transient_application_failures, 0);
+            // Duplicate discovery must not reset the successfully applied candidate
+            store
+                .upsert_candidate(&candidate, Timestamp::zero())
+                .await
+                .unwrap();
+            assert_eq!(verifier.apply_due_once().await.unwrap(), 0,);
+        }
+    }
+
+    #[tokio::test]
     async fn incoming_fork_selection_does_not_fallback_after_failure() {
         let dir = tempfile::tempdir().unwrap();
         let db = SqlitePersistence::open(SqliteConfig::new(
