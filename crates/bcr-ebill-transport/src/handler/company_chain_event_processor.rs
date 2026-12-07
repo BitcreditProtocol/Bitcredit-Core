@@ -4590,7 +4590,7 @@ pub mod tests {
     }
 
     #[tokio::test]
-    async fn unsupported_company_branch_is_not_truncated() {
+    async fn unsupported_company_branch_does_not_block_valid_branch() {
         for version in [(1, 2), (2, 1)] {
             company_fork_choice_case_with_version(ForkChoiceCase::BothVerified, Some(version))
                 .await;
@@ -4963,52 +4963,50 @@ pub mod tests {
                         ));
                     }
 
-                    // The preferred branch cannot be fully validated
+                    // The unsupported branch must not prevent selection of the fully validated continuation
                     let selection = processor
                         .preferred_verified_branch(
                             &company_id,
                             &[(0, a4.clone()), (1, b4.clone()), (2, b5.clone())],
                             &keys,
                         )
-                        .await;
-                    assert!(matches!(
-                        selection,
-                        Err(e) if e.is_unsupported_block_version()
-                    ));
-                    // The actual incoming worker must defer the affected chain instead of committing the shorter alternative
-                    assert_eq!(verifier.apply_due_once().await.unwrap(), 3,);
+                        .await
+                        .unwrap();
+
+                    assert_eq!(selection, vec![0]);
+                    // The supported continuation must not be blocked
+                    assert_eq!(verifier.apply_due_once().await.unwrap(), 3);
 
                     let persisted = chain_store.get_chain(&company_id).await.unwrap();
-                    assert_eq!(persisted.blocks().len(), 3);
-                    assert_eq!(persisted.get_latest_block().hash(), blocks[2].hash(),);
+                    assert_eq!(persisted.blocks().len(), 4);
+                    assert_eq!(persisted.get_latest_block().hash(), a4.hash());
 
                     let status = incoming_store
                         .get_chain_queue_status("company", &company_id.to_string())
                         .await
                         .unwrap();
-                    assert_eq!(status.applied, 3);
-                    assert_eq!(status.verified, 3);
+
+                    assert_eq!(status.applied, 4);
+                    assert_eq!(status.verified, 2);
                     assert_eq!(status.rejected, 0);
                     assert_eq!(status.conflicting_forks, 0);
-                    assert_eq!(status.transient_application_failures, 3);
+                    assert_eq!(status.transient_application_failures, 2);
 
-                    // Every candidate keeps its original signed event and quorum policy
+                    // The unselected candidates keep their original signed events and quorum policies
                     let waiting = incoming_store
                         .get_verified_candidates(Timestamp::now() + Duration::from_secs(600), 16)
                         .await
                         .unwrap();
+                    assert_eq!(waiting.len(), 2);
 
-                    assert_eq!(waiting.len(), 3);
-
-                    for candidate in [&candidate_a4, &candidate_b4, &candidate_b5] {
+                    for candidate in [&candidate_b4, &candidate_b5] {
                         let retained = waiting
                             .iter()
                             .find(|c| c.event.id == candidate.event.id)
                             .unwrap();
-
                         assert_eq!(retained.event, candidate.event);
                         assert_eq!(retained.relays, candidate.relays);
-                        assert_eq!(retained.required_relays, candidate.required_relays,);
+                        assert_eq!(retained.required_relays, candidate.required_relays);
                     }
 
                     return;

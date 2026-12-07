@@ -544,12 +544,14 @@ where
     Ok(best_indices)
 }
 
-/// An invalid block ends a valid prefix
-/// Other failures do not establish that the block is invalid
+/// An invalid or unsupported block ends the currently verifiable prefix
+/// Unsupported blocks remain retryable during normal application
+/// Other errors abort fork selection
 pub(crate) fn valid_fork_step<T>(result: Result<T>) -> Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(crate::Error::InvalidIncomingBlock(_)) => Ok(None),
+        Err(error) if error.is_unsupported_block_version() => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -1076,12 +1078,8 @@ mod tests {
                     Err(e) if e.is_unsupported_block_version()
                 ));
 
-                // Fork validation must not interpret this as an invalid block and truncate the branch
-                let result = valid_fork_step(result);
-                assert!(matches!(
-                    result,
-                    Err(e) if e.is_unsupported_block_version()
-                ));
+                // An unsupported block ends the currently verifiable prefix, but remains retryable during normal application
+                assert!(valid_fork_step(result).unwrap().is_none());
             }
         }
     }
