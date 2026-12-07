@@ -45,7 +45,7 @@ ecies = { version = "0.2", default-features = false, features = ["pure"] }
 nostr = { version = "0.45.8", features = ["nip59"] }
 nostr-sdk = { version = "0.45.7" }
 async-broadcast = "0.7.2"
-rstest = "0.28"
+rstest = "0.29"
 reqwest = { version = "0.13", default-features = false }
 miniscript = { version = "13.1" }
 base64 = "0.23"
