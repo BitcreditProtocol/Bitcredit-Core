@@ -9,11 +9,13 @@ use super::block::{
 use super::{BillOpCode, RecourseWaitingForPayment};
 use super::{OfferToSellWaitingForPayment, RecoursePaymentInfo};
 use crate::protocol::Timestamp;
+use crate::protocol::blockchain::BlockchainType;
 use crate::protocol::blockchain::bill::block::BillRejectToBuyBlockData;
 use crate::protocol::blockchain::bill::participant::{
     BillParticipant, BillSignatory, PastEndorsee, SignedBy,
 };
 use crate::protocol::blockchain::bill::{BillHistory, BillHistoryBlock, PaymentStatus};
+use crate::protocol::blockchain::block_data::require_v1_block_data;
 use crate::protocol::blockchain::{Block, Blockchain, Error, borsh_to_json_value};
 use crate::protocol::crypto::BcrKeys;
 use crate::protocol::crypto::btc::{
@@ -41,7 +43,12 @@ pub struct BillBlockPlaintextWrapper {
 }
 
 impl BillBlockPlaintextWrapper {
+    fn require_supported_payload(&self) -> Result<()> {
+        require_v1_block_data(BlockchainType::Bill, self.block.data())
+    }
+
     pub fn get_bill_data(&self) -> Result<BillIssueBlockData> {
+        self.require_supported_payload()?;
         if matches!(self.block.op_code(), BillOpCode::Issue) {
             let issue_data: BillIssueBlockData = borsh::from_slice(&self.plaintext_data_bytes)?;
             Ok(issue_data)
@@ -51,6 +58,7 @@ impl BillBlockPlaintextWrapper {
     }
 
     pub fn get_holder(&self) -> Result<Option<HolderFromBlock>> {
+        self.require_supported_payload()?;
         match self.block.op_code() {
             BillOpCode::Issue => {
                 let bill: BillIssueBlockData = borsh::from_slice(&self.plaintext_data_bytes)?;
@@ -97,6 +105,7 @@ impl BillBlockPlaintextWrapper {
     }
 
     pub fn get_history(&self) -> Result<BillHistoryBlock> {
+        self.require_supported_payload()?;
         Ok(match self.block.op_code() {
             BillOpCode::Issue => {
                 let block_data: BillIssueBlockData = borsh::from_slice(&self.plaintext_data_bytes)?;
@@ -283,6 +292,7 @@ impl BillBlockPlaintextWrapper {
 
     /// This is only used for dev mode
     pub fn to_json_text(&self) -> Result<String> {
+        self.require_supported_payload()?;
         let mut serialized =
             serde_json::to_value(&self.block).map_err(|e| Error::JSON(e.to_string()))?;
         let block_data: serde_json::Value = match self.block.op_code() {
@@ -352,6 +362,9 @@ pub fn get_bill_parties_from_chain_with_plaintext(
             .map(|wrapper| wrapper.block.to_owned())
             .collect::<Vec<BillBlock>>(),
     )?;
+    for wrapper in chain_with_plaintext {
+        wrapper.require_supported_payload()?;
+    }
 
     let bill_first_version = chain_with_plaintext
         .first()

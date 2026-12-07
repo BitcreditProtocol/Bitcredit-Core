@@ -13,6 +13,7 @@ use log::{error, warn};
 use std::fmt::Display;
 
 pub mod bill;
+mod block_data;
 pub mod company;
 pub mod identity;
 #[cfg(test)]
@@ -63,6 +64,14 @@ pub enum Error {
     /// Errors from JSON serialization
     #[error("JSON serialization error: {0}")]
     JSON(String),
+
+    /// The encrypted block-data envelope requires a newer reader
+    #[error("Unsupported block data envelope version: {version}")]
+    UnsupportedBlockDataEnvelopeVersion { version: u8 },
+
+    /// The operation-specific payload requires a newer reader
+    #[error("Unsupported block payload version: {version}")]
+    UnsupportedBlockPayloadVersion { version: u16 },
 }
 
 // WARN: if this is adapted, the persistence model needs to be adapted as well

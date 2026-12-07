@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "bcr-ebill-api"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -442,7 +442,7 @@ dependencies = [
 
 [[package]]
 name = "bcr-ebill-core"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "ammonia",
  "bcr-common",
@@ -470,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "bcr-ebill-persistence"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "bcr-ebill-transport"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "async-broadcast",
  "async-trait",
@@ -521,7 +521,7 @@ dependencies = [
 
 [[package]]
 name = "bcr_ebill_flutter_ffi"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "android_logger",
  "anyhow",
