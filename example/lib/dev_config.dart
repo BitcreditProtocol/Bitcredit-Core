@@ -35,12 +35,18 @@ const testnetSpec = DevInstanceSpec(
   nostrRelays: [
     'wss://relay.wildcat0.clowder-dev.minibill.tech',
     'wss://relay.wildcat1.clowder-dev.minibill.tech',
+    'wss://relay.wildcat2.clowder-dev.minibill.tech',
+    'wss://relay.wildcat3.clowder-dev.minibill.tech',
+    'wss://relay.wildcat4.clowder-dev.minibill.tech',
     // 'ws://localhost:8080',
     // 'ws://localhost:8081',
   ],
   blossomServers: [
     'https://relay.wildcat0.clowder-dev.minibill.tech',
     'https://relay.wildcat1.clowder-dev.minibill.tech',
+    'https://relay.wildcat2.clowder-dev.minibill.tech',
+    'https://relay.wildcat3.clowder-dev.minibill.tech',
+    'https://relay.wildcat4.clowder-dev.minibill.tech',
     // 'http://localhost:8080',
     // 'http://localhost:8081',
   ],

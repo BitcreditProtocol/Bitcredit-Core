@@ -25,7 +25,7 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::broadcast;
 use tokio::{
     sync::{Mutex, Notify},
-    time::MissedTickBehavior,
+    time::{Instant, MissedTickBehavior},
 };
 use url::Url;
 
@@ -48,6 +48,16 @@ const MAX_CATCHUP_PAGES_PER_RELAY: usize = 10;
 const CATCHUP_FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 const CATCHUP_INTERVAL: Duration = Duration::from_secs(5 * 60);
 const MAX_CHAINS_PER_CATCHUP: usize = 4;
+/// Follow-up discovery after receiving new chain keys
+/// Delays are relative to completion of the previous catch-up
+const INVITE_CATCHUP_RETRY_DELAYS: [Duration; 4] = [
+    Duration::from_secs(3),
+    Duration::from_secs(7),
+    Duration::from_secs(20),
+    Duration::from_secs(30),
+];
+/// Bound the number of chains receiving accelerated discovery.
+const MAX_INVITE_CATCHUP_RETRIES: usize = 64;
 /// Fork selection
 const FORK_SELECTION_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -123,6 +133,12 @@ pub struct IncomingPropagationVerifier {
 struct ApplicationAttempt {
     applied: bool,
     needs_gap_repair: bool,
+}
+
+struct ScheduledInviteCatchup {
+    chain: KnownChain,
+    attempt: usize,
+    due_at: Instant,
 }
 
 impl IncomingPropagationVerifier {
@@ -866,6 +882,32 @@ impl IncomingPropagationVerifier {
         Ok(discovered)
     }
 
+    async fn catch_up_invited_chain(
+        &self,
+        chain: &KnownChain,
+        snapshot: &RelayQuorumSnapshot,
+        label: &str,
+    ) {
+        debug!(
+            "{label} catch-up requested for {} {}",
+            chain.chain_type, chain.chain_id,
+        );
+        match self.catch_up_chain_once(chain, snapshot).await {
+            Ok(count) => {
+                debug!(
+                    "{label} catch-up for {} {} replayed {count} event discoveries",
+                    chain.chain_type, chain.chain_id,
+                );
+            }
+            Err(e) => {
+                warn!(
+                    "{label} catch-up failed for {} {}: {e}",
+                    chain.chain_type, chain.chain_id,
+                );
+            }
+        }
+    }
+
     pub async fn run_catchup_loop(
         &self,
         chain_keys: Arc<dyn ChainKeyServiceApi>,
@@ -879,9 +921,17 @@ impl IncomingPropagationVerifier {
         info!("Incoming Nostr catch-up started");
         let mut interval = tokio::time::interval(CATCHUP_INTERVAL);
         interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let mut retries: Vec<ScheduledInviteCatchup> = Vec::new();
         loop {
+            // Find the next scheduled invitation catch-up
+            let next_retry = retries
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, retry)| retry.due_at)
+                .map(|(index, retry)| (index, retry.due_at));
+
             tokio::select! {
-                // standard periodic recovery for all known chains
+                // Standard periodic recovery for all known chains.
                 _ = interval.tick() => {
                     match self
                         .catch_up_known_chains_once(
@@ -904,7 +954,7 @@ impl IncomingPropagationVerifier {
                     }
                 }
 
-                // fast-path discovery for newly received chain keys
+                // Fast-path discovery for newly received chain keys
                 result = async {
                     match hints.as_mut() {
                         Some(receiver) => receiver.recv().await,
@@ -913,30 +963,40 @@ impl IncomingPropagationVerifier {
                 } => {
                     match result {
                         Ok(chain) => {
-                            debug!(
-                                "Immediate catch-up requested for {} {}",
-                                chain.chain_type,
-                                chain.chain_id,
-                            );
                             self.wakeup.notify_one();
-                            match self
-                                .catch_up_chain_once(&chain, &snapshot)
-                                .await
-                            {
-                                Ok(count) => {
-                                    debug!(
-                                        "Immediate catch-up for {} {} replayed {count} event discoveries",
-                                        chain.chain_type,
-                                        chain.chain_id,
-                                    );
-                                }
-                                Err(e) => {
-                                    warn!(
-                                        "Immediate catch-up failed for {} {}: {e}",
-                                        chain.chain_type,
-                                        chain.chain_id,
-                                    );
-                                }
+                            // An existing schedule already provides accelerated discovery for this chain
+                            if retries.iter().any(|retry| {
+                                retry.chain == chain
+                            }) {
+                                debug!(
+                                    "Catch-up already scheduled for {} {}",
+                                    chain.chain_type,
+                                    chain.chain_id,
+                                );
+                                continue;
+                            }
+
+                            self.catch_up_invited_chain(
+                                &chain,
+                                &snapshot,
+                                "Immediate",
+                            )
+                            .await;
+
+                            // Schedule follow-ups regardless of the initial discovery result
+                            if retries.len() < MAX_INVITE_CATCHUP_RETRIES {
+                                retries.push(ScheduledInviteCatchup {
+                                    chain,
+                                    attempt: 0,
+                                    due_at: Instant::now()
+                                        + INVITE_CATCHUP_RETRY_DELAYS[0],
+                                });
+                            } else {
+                                warn!(
+                                    "Invitation catch-up retry limit reached for {} {}; relying on periodic recovery",
+                                    chain.chain_type,
+                                    chain.chain_id,
+                                );
                             }
                         }
                         Err(broadcast::error::RecvError::Lagged(skipped)) => {
@@ -945,9 +1005,43 @@ impl IncomingPropagationVerifier {
                             );
                         }
                         Err(broadcast::error::RecvError::Closed) => {
-                            // continue without fast-path if closed
+                            // Continue periodic recovery and outstanding retries without receiving further hints
                             hints = None;
                         }
+                    }
+                }
+
+                // Scheduled follow-up discovery for recently invited chains
+                _ = async {
+                    match next_retry {
+                        Some((_, due_at)) => {
+                            tokio::time::sleep_until(due_at).await;
+                        }
+                        None => std::future::pending::<()>().await,
+                    }
+                } => {
+                    let Some((index, _)) = next_retry else {
+                        continue;
+                    };
+                    let mut retry = retries.swap_remove(index);
+                    let label = format!(
+                        "Follow-up {}/{}",
+                        retry.attempt + 1,
+                        INVITE_CATCHUP_RETRY_DELAYS.len(),
+                    );
+                    self.catch_up_invited_chain(
+                        &retry.chain,
+                        &snapshot,
+                        &label,
+                    )
+                    .await;
+                    retry.attempt += 1;
+                    // Schedule the next attempt relative to completion of this one, if there are attempts left
+                    if let Some(delay) =
+                        INVITE_CATCHUP_RETRY_DELAYS.get(retry.attempt)
+                    {
+                        retry.due_at = Instant::now() + *delay;
+                        retries.push(retry);
                     }
                 }
             }
@@ -1156,11 +1250,13 @@ mod tests {
     use super::{CATCHUP_PAGE_SIZE, next_catchup_until};
     use super::{find_direct_predecessor, matching_chain_predecessor};
     use crate::chain_keys::KnownChain;
+    use crate::chain_keys::MockChainKeyServiceApi;
     use crate::handler::IncomingChainApplyResult;
     use crate::handler::IncomingChainDependency;
     use crate::handler::{
         MockIncomingChainApplicationApi, test_utils::MockIncomingPropagationStore,
     };
+    use crate::incoming_verification::INVITE_CATCHUP_RETRY_DELAYS;
     use crate::incoming_verification::VerifiedChainIngestionProgress;
     use crate::incoming_verification::next_missing_keys_retry;
     use crate::test_utils::MockNostrEventOffsetStore;
@@ -1190,6 +1286,7 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
     use std::time::Duration;
+    use tokio::sync::{broadcast, mpsc};
     use url::Url;
 
     fn chain_event(chain_id: &str, previous: Option<Event>) -> Event {
@@ -2796,5 +2893,209 @@ mod tests {
                 Duration::from_secs(seconds),
             );
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn invite_catchup_recovers_after_delayed_publication() {
+        let retry_count = INVITE_CATCHUP_RETRY_DELAYS.len();
+        assert!(retry_count >= 2);
+        let chain = KnownChain {
+            chain_type: BlockchainType::Bill,
+            chain_id: "test-chain".into(),
+        };
+        let first_event = chain_event(&chain.chain_id, None);
+        let second_event = chain_event(&chain.chain_id, Some(first_event.clone()));
+        let first_id = first_event.id;
+        let second_id = second_event.id;
+        let relays: Vec<Url> = [
+            "wss://r1.example",
+            "wss://r2.example",
+            "wss://r3.example",
+            "wss://r4.example",
+            "wss://r5.example",
+        ]
+        .into_iter()
+        .map(|url| Url::parse(url).unwrap())
+        .collect();
+        let snapshot = RelayQuorumSnapshot {
+            relays: relays.clone(),
+            required: 3,
+        };
+
+        // Track complete catch-up passes
+        let passes = Arc::new(AtomicUsize::new(0));
+        let (completed_tx, mut completed_rx) = mpsc::unbounded_channel::<()>();
+        // Track every event submitted to durable enqueue
+        let enqueued = Arc::new(StdMutex::new(Vec::new()));
+        // The periodic catch-up must not interfere with this test
+        let mut chain_keys = MockChainKeyServiceApi::new();
+        chain_keys
+            .expect_list_known_chains()
+            .returning(|| Ok(vec![]));
+
+        // Simulate successful cursor reads and writes
+        // Each pass starts at relay 1 and completes at relay 5
+        let mut cursors = MockNostrEventOffsetStore::new();
+        let recorded_passes = passes.clone();
+        cursors
+            .expect_get_catchup_until()
+            .times(5 * (1 + retry_count))
+            .returning(move |_, _, relay| {
+                if relay.host_str() == Some("r1.example") {
+                    recorded_passes.fetch_add(1, Ordering::SeqCst);
+                }
+                // Every previous pass completed its historical sweep
+                Ok(None)
+            });
+        cursors
+            .expect_set_catchup_until()
+            .returning(move |_, _, relay, until| {
+                // An empty page on the last relay finishes the pass
+                if relay.host_str() == Some("r5.example") && until.is_none() {
+                    completed_tx.send(()).unwrap();
+                }
+
+                Ok(())
+            });
+
+        // Simulate delayed publication
+        // Pass 1: no events available
+        // Pass 2: first event available on 3 of 5 relays
+        // Pass 3: both events available on 3 of 5 relays
+        let mut transport = MockNotificationJsonTransport::new();
+        transport
+            .expect_has_connected_read_relay()
+            .returning(|| true);
+        let current_pass = passes.clone();
+        transport
+            .expect_fetch_events_from_relay()
+            .returning(move |filter, relay| {
+                let pass = current_pass.load(Ordering::SeqCst);
+                let available_relay = matches!(
+                    relay.host_str(),
+                    Some("r1.example") | Some("r2.example") | Some("r3.example")
+                );
+                if !available_relay || pass == 1 {
+                    return Ok(vec![]);
+                }
+                let since = filter.since.map(|t| t.as_secs()).unwrap_or(0);
+                let until = filter.until.unwrap().as_secs();
+                let events = if pass == 2 {
+                    vec![first_event.clone()]
+                } else {
+                    vec![first_event.clone(), second_event.clone()]
+                };
+
+                // Respect both historical pagination and exact-second boundary queries
+                Ok(events
+                    .into_iter()
+                    .filter(|event| {
+                        let timestamp = event.created_at.as_secs();
+
+                        timestamp >= since && timestamp <= until
+                    })
+                    .collect())
+            });
+
+        // Each event is discovered twice per available relay:
+        // once in the historical page and once at the timestamp boundary
+        // First follow-up:  1 event  * 3 relays * 2 = 6
+        // Second follow-up: 2 events * 3 relays * 2 = 12
+        let mut store = MockIncomingPropagationStore::new();
+        let recorded_events = enqueued.clone();
+        store
+            .expect_upsert_candidate()
+            .times(6 + 12 * (retry_count - 1))
+            .returning(move |candidate, _| {
+                assert_eq!(candidate.chain_type, "bill");
+                assert_eq!(candidate.chain_id, "test-chain");
+                assert_eq!(candidate.required_relays, 3);
+                assert_eq!(candidate.relays, relays);
+                recorded_events.lock().unwrap().push(candidate.event.id);
+                Ok(())
+            });
+        let verifier = IncomingPropagationVerifier::new(
+            Arc::new(store),
+            Arc::new(transport),
+            Arc::new(MockIncomingChainApplicationApi::new()),
+        )
+        .with_catchup_cursors(Arc::new(cursors));
+        let (hints_tx, hints_rx) = broadcast::channel(16);
+        // Only the catch-up worker runs in this test
+        let worker = tokio::spawn(async move {
+            verifier
+                .run_catchup_loop(Arc::new(chain_keys), snapshot, Some(hints_rx))
+                .await;
+        });
+        // Initial invitation
+        hints_tx.send(chain.clone()).unwrap();
+        tokio::time::timeout(Duration::from_secs(1), completed_rx.recv())
+            .await
+            .expect("Immediate catch-up did not complete")
+            .expect("Completion channel closed");
+        assert_eq!(passes.load(Ordering::SeqCst), 1);
+        assert!(enqueued.lock().unwrap().is_empty());
+        // A duplicate hint must not create another immediate catch-up or reset the existing retry schedule
+        hints_tx.send(chain).unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), completed_rx.recv(),)
+                .await
+                .is_err()
+        );
+        assert_eq!(passes.load(Ordering::SeqCst), 1);
+        // The first follow-up becomes due after three seconds
+        tokio::time::timeout(Duration::from_secs(2), completed_rx.recv())
+            .await
+            .expect("First follow-up did not complete")
+            .expect("Completion channel closed");
+        assert_eq!(passes.load(Ordering::SeqCst), 2);
+        {
+            let events = enqueued.lock().unwrap();
+            assert_eq!(events.len(), 6);
+            assert!(events.iter().all(|id| *id == first_id));
+        }
+        // No second follow-up before its seven-second delay
+        assert!(
+            tokio::time::timeout(Duration::from_secs(6), completed_rx.recv(),)
+                .await
+                .is_err()
+        );
+        assert_eq!(passes.load(Ordering::SeqCst), 2);
+        // The final follow-up must run even though the previous follow-up successfully discovered an event
+        tokio::time::timeout(Duration::from_secs(2), completed_rx.recv())
+            .await
+            .expect("Final follow-up did not complete")
+            .expect("Completion channel closed");
+        assert_eq!(passes.load(Ordering::SeqCst), 3);
+        {
+            let events = enqueued.lock().unwrap();
+            assert_eq!(events.len(), 18);
+            assert_eq!(events.iter().filter(|id| **id == first_id).count(), 12,);
+            assert_eq!(events.iter().filter(|id| **id == second_id).count(), 6,);
+        }
+        // Complete any additional configured follow-ups
+        for (attempt, delay) in INVITE_CATCHUP_RETRY_DELAYS.iter().enumerate().skip(2) {
+            tokio::time::timeout(*delay + Duration::from_secs(2), completed_rx.recv())
+                .await
+                .expect("Additional follow-up did not complete")
+                .expect("Catch-up worker stopped unexpectedly");
+            assert_eq!(passes.load(Ordering::SeqCst), attempt + 2,);
+        }
+        assert_eq!(enqueued.lock().unwrap().len(), 6 + 12 * (retry_count - 1),);
+        // No further accelerated recovery attempts.
+        match tokio::time::timeout(Duration::from_secs(30), completed_rx.recv()).await {
+            Err(_) => {}
+            Ok(Some(())) => {
+                panic!("Unexpected additional catch-up pass");
+            }
+            Ok(None) => {
+                panic!("Catch-up worker stopped unexpectedly");
+            }
+        }
+        assert_eq!(passes.load(Ordering::SeqCst), 1 + retry_count,);
+        assert!(!worker.is_finished());
+        // Cancel and join the existing worker.
+        worker.abort();
+        assert!(worker.await.unwrap_err().is_cancelled());
     }
 }
