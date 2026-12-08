@@ -28,11 +28,13 @@ pub use base::email::Email;
 pub use base::hash::Sha256Hash;
 pub use base::identification::Identification;
 pub use base::identity_proof::{EmailIdentityProofData, SignedIdentityProof};
+pub use base::legacy_money::{Currency, ExchangeRate, Sum};
+pub use base::legacy_money::{
+    Currency as CurrencyV1, ExchangeRate as ExchangeRateV1, Sum as SumV1,
+};
+pub use base::money;
 pub use base::name::Name;
 pub use base::signature::SchnorrSignature;
-pub use base::sum::Currency;
-pub use base::sum::ExchangeRate;
-pub use base::sum::Sum;
 pub use base::timestamp::Timestamp;
 pub use base::zip::Zip;
 // re-export key types
@@ -107,6 +109,10 @@ pub enum ProtocolValidationError {
     /// error returned if the sum was invalid
     #[error("Invalid sum")]
     InvalidSum,
+
+    /// error returned if the amount was invalid
+    #[error("amount error: {0}")]
+    InvalidAmount(String),
 
     /// error returned if the date was invalid
     #[error("Invalid date")]
@@ -426,6 +432,25 @@ impl From<bcr_common::core::Error> for ProtocolValidationError {
         match err {
             bcr_common::core::Error::InvalidNodeId => ProtocolValidationError::InvalidNodeId,
             bcr_common::core::Error::InvalidBillId => ProtocolValidationError::InvalidBillId,
+        }
+    }
+}
+
+impl From<bcr_common::core::amount::Error> for ProtocolValidationError {
+    fn from(err: bcr_common::core::amount::Error) -> Self {
+        match err {
+            bcr_common::core::amount::Error::UnitMismatch => {
+                ProtocolValidationError::InvalidAmount(err.to_string())
+            }
+            bcr_common::core::amount::Error::UnknownUnit(_) => {
+                ProtocolValidationError::InvalidCurrency
+            }
+            bcr_common::core::amount::Error::InvalidRate => {
+                ProtocolValidationError::InvalidAmount(err.to_string())
+            }
+            bcr_common::core::amount::Error::Overflow => {
+                ProtocolValidationError::InvalidAmount(err.to_string())
+            }
         }
     }
 }

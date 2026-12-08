@@ -380,8 +380,8 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "bcr-common"
-version = "0.13.0-rc1"
-source = "git+https://github.com/BitcreditProtocol/bcr-common?rev=0b2aa9957dff71b7b9e8f7439bd8950ce81dcd93#0b2aa9957dff71b7b9e8f7439bd8950ce81dcd93"
+version = "0.14.0"
+source = "git+https://github.com/BitcreditProtocol/bcr-common?rev=144201ef969c9d32bf49639702e02dbe35fb5de1#144201ef969c9d32bf49639702e02dbe35fb5de1"
 dependencies = [
  "bip39 3.0.0",
  "bitcoin",
@@ -393,6 +393,7 @@ dependencies = [
  "nostr",
  "rand 0.8.8",
  "reqwest 0.13.5",
+ "rust_decimal",
  "secp256k1 0.29.100",
  "serde",
  "serde_json",
@@ -409,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "bcr-ebill-api"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -442,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "bcr-ebill-core"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "ammonia",
  "bcr-common",
@@ -457,7 +458,6 @@ dependencies = [
  "nostr",
  "once_cell",
  "rstest",
- "rust_decimal",
  "serde",
  "serde_json",
  "serde_repr",
@@ -470,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "bcr-ebill-persistence"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "bcr-ebill-transport"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "async-broadcast",
  "async-trait",
@@ -521,7 +521,7 @@ dependencies = [
 
 [[package]]
 name = "bcr_ebill_flutter_ffi"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "android_logger",
  "anyhow",

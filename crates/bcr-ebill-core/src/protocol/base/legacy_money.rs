@@ -1,12 +1,15 @@
-use std::{fmt::Display, str::FromStr};
+//! Legacy monetary types used by V1 blockchain payloads
+//! The Borsh layouts of Sum, Currency and ExchangeRate are part of the signed blockchain protocol and must remain compatible with previously written blocks
+//! New monetary payload schemas should use the shared monetary types exposed through protocol::money
 
 use crate::protocol::{
     ProtocolValidationError,
     constants::{CURRENCY_SAT, VALID_CURRENCIES},
 };
+use bcr_common::rust_decimal::Decimal;
 use borsh_derive::{BorshDeserialize, BorshSerialize};
-use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use std::{fmt::Display, str::FromStr};
 
 #[derive(
     Debug,
@@ -318,11 +321,12 @@ impl borsh::BorshSerialize for ExchangeRate {
 }
 
 impl borsh::BorshDeserialize for ExchangeRate {
-    fn deserialize_reader<R: std::io::Read>(reader: &mut R) -> borsh::io::Result<Self> {
+    fn deserialize_reader<R: std::io::Read>(reader: &mut R) -> std::io::Result<Self> {
         let mantissa: i128 = borsh::BorshDeserialize::deserialize_reader(reader)?;
         let scale: u32 = borsh::BorshDeserialize::deserialize_reader(reader)?;
-        let d = Decimal::from_i128_with_scale(mantissa, scale);
-        Ok(ExchangeRate(d))
+        let decimal = Decimal::try_from_i128_with_scale(mantissa, scale)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
+        Ok(Self(decimal))
     }
 }
 
@@ -333,10 +337,10 @@ impl Display for ExchangeRate {
 }
 
 impl FromStr for ExchangeRate {
-    type Err = rust_decimal::Error;
+    type Err = bcr_common::rust_decimal::Error;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        Ok(Self(rust_decimal::Decimal::from_str(value)?))
+        Ok(Self(bcr_common::rust_decimal::Decimal::from_str(value)?))
     }
 }
 
@@ -572,5 +576,32 @@ mod tests {
         // Should deserialize back correctly
         let deserialized: TestSum = serde_json::from_str(&json).unwrap();
         assert_eq!(deserialized.sum.as_sat(), large_amount);
+    }
+
+    #[test]
+    fn legacy_sum_wire_format_is_frozen() {
+        // 1500 SAT with a historical reference exchange rate of 1021.00
+        let mut expected = Vec::new();
+        expected.extend_from_slice(&1500u64.to_le_bytes());
+        expected.extend_from_slice(b"SAT");
+        expected.push(0);
+        expected.extend_from_slice(&102100i128.to_le_bytes());
+        expected.extend_from_slice(&2u32.to_le_bytes());
+        assert_eq!(expected.len(), 32);
+        let sum: Sum = borsh::from_slice(&expected).unwrap();
+        assert_eq!(sum.amount(), 1500);
+        assert_eq!(sum.currency(), &Currency::sat());
+        assert_eq!(sum.reference_exchange_rate().to_string(), "1021.00",);
+        assert_eq!(borsh::to_vec(&sum).unwrap(), expected,);
+    }
+
+    #[test]
+    fn malformed_legacy_exchange_rate_returns_error() {
+        for (mantissa, scale) in [(1i128, 29u32), (i128::MAX, 0u32), (i128::MIN, 0u32)] {
+            let mut bytes = mantissa.to_le_bytes().to_vec();
+            bytes.extend_from_slice(&scale.to_le_bytes());
+            let error = borsh::from_slice::<ExchangeRate>(&bytes).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData,);
+        }
     }
 }

@@ -10,7 +10,7 @@ use crate::protocol::Date;
 use crate::protocol::Name;
 use crate::protocol::SchnorrSignature;
 use crate::protocol::Sha256Hash;
-use crate::protocol::Sum;
+use crate::protocol::SumV1;
 use crate::protocol::Timestamp;
 use crate::protocol::blockchain::Block;
 use crate::protocol::blockchain::bill::participant::SignedBy;
@@ -105,7 +105,7 @@ pub struct BillIssueBlockData {
     pub drawee: BillIdentParticipantBlockData, // drawee always has to be identified
     pub drawer: BillIdentParticipantBlockData, // drawer always has to be identified
     pub payee: BillParticipantBlockData,       // payer can be anon
-    pub sum: Sum,
+    pub sum: SumV1,
     pub maturity_date: Date,
     pub issue_date: Date,
     pub country_of_payment: Country,
@@ -219,7 +219,7 @@ impl Validate for BillRequestToAcceptBlockData {
 pub struct BillMintBlockData {
     pub endorser: BillParticipantBlockData, // bill can be minted by anon
     pub endorsee: BillParticipantBlockData, // mints can be anon
-    pub sum: Sum,
+    pub sum: SumV1,
     pub signatory: Option<BillSignatoryBlockData>,
     pub signing_timestamp: Timestamp,
     pub signing_address: Option<PostalAddress>, // address of the endorser
@@ -405,7 +405,7 @@ register_payload_codecs! {
 
 #[derive(BorshSerialize, BorshDeserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct BillPaymentBlockData {
-    pub sum: Sum,
+    pub sum: SumV1,
     #[borsh(
         serialize_with = "crate::protocol::serialization::serialize_bitcoin_address",
         deserialize_with = "crate::protocol::serialization::deserialize_bitcoin_address"
@@ -1727,6 +1727,10 @@ impl BillBlock {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::protocol::blockchain::bill::chain::BillBlockPlaintextWrapper;
+    use crate::protocol::blockchain::bill::payload_v2::*;
+    use crate::protocol::blockchain::block_data::BlockDataEncoding;
+    use crate::protocol::money::{Amount, CurrencyUnit, ExchangeRate, sat_identity_rate};
     use crate::protocol::{
         Address, Country, Zip,
         blockchain::bill::{participant::BillParticipant, tests::get_baseline_identity},
@@ -1738,6 +1742,18 @@ pub mod tests {
             valid_address, valid_payment_address_testnet,
         },
     };
+    use crate::protocol::{CurrencyV1, ExchangeRateV1};
+    use bcr_common::ecash::DEFAULT_CURRENCY_UNIT;
+    use bcr_common::rust_decimal::Decimal;
+
+    fn payload_test_file() -> File {
+        use bitcoin::hashes::Hash;
+        File {
+            name: Name::new("attachment.pdf").unwrap(),
+            hash: Sha256Hash::from_bytes(b"plaintext"),
+            nostr_hash: bitcoin::hashes::sha256::Hash::hash(b"encrypted file"),
+        }
+    }
 
     fn get_first_block() -> BillBlock {
         let mut bill = empty_bitcredit_bill();
@@ -1872,7 +1888,7 @@ pub mod tests {
             &BillMintBlockData {
                 endorser: minter.clone().into(),
                 endorsee: mint.into(),
-                sum: Sum::new_sat(5000).expect("sat works"),
+                sum: SumV1::new_sat(5000).expect("sat works"),
                 signatory: None,
                 signing_timestamp: test_ts(),
                 signing_address: Some(valid_address()),
@@ -1964,7 +1980,7 @@ pub mod tests {
             &BillRequestToPayBlockData {
                 requester: requester.clone().into(),
                 payment_data: BillPaymentBlockData {
-                    sum: Sum::new_sat(500).unwrap(),
+                    sum: SumV1::new_sat(500).unwrap(),
                     payment_address: valid_payment_address_testnet(),
                     payment_deadline: test_ts() + 2 * PAYMENT_DEADLINE_SECONDS,
                 },
@@ -1998,7 +2014,7 @@ pub mod tests {
                 buyer: buyer.clone().into(),
                 seller: seller.clone().into(),
                 payment_data: BillPaymentBlockData {
-                    sum: Sum::new_sat(5000).expect("sat works"),
+                    sum: SumV1::new_sat(5000).expect("sat works"),
                     payment_address: valid_payment_address_testnet(),
                     payment_deadline: test_ts() + 2 * DAY_IN_SECS,
                 },
@@ -2182,7 +2198,7 @@ pub mod tests {
                 recourser: BillParticipant::Ident(recourser.clone()).into(),
                 recoursee: recoursee.clone().into(),
                 payment_data: BillPaymentBlockData {
-                    sum: Sum::new_sat(15000).expect("sat works"),
+                    sum: SumV1::new_sat(15000).expect("sat works"),
                     payment_address: valid_payment_address_testnet(),
                     payment_deadline: test_ts() + 2 * RECOURSE_DEADLINE_SECONDS,
                 },
@@ -2312,7 +2328,7 @@ pub mod tests {
             &BillMintBlockData {
                 endorser: BillParticipant::Ident(signer.clone()).into(),
                 endorsee: BillParticipant::Ident(other_party.clone()).into(),
-                sum: Sum::new_sat(5000).expect("sat works"),
+                sum: SumV1::new_sat(5000).expect("sat works"),
                 signatory: None,
                 signing_timestamp: test_ts(),
                 signing_address: Some(signer.postal_address.clone()),
@@ -2371,7 +2387,7 @@ pub mod tests {
             &BillRequestToPayBlockData {
                 requester: BillParticipant::Ident(signer.clone()).into(),
                 payment_data: BillPaymentBlockData {
-                    sum: Sum::new_sat(500).expect("sat works"),
+                    sum: SumV1::new_sat(500).expect("sat works"),
                     payment_address: valid_payment_address_testnet(),
                     payment_deadline: test_ts() + 2 * PAYMENT_DEADLINE_SECONDS,
                 },
@@ -2433,7 +2449,7 @@ pub mod tests {
                 seller: BillParticipant::Ident(signer.clone()).into(),
                 buyer: BillParticipant::Ident(other_party.clone()).into(),
                 payment_data: BillPaymentBlockData {
-                    sum: Sum::new_sat(5000).expect("sat works"),
+                    sum: SumV1::new_sat(5000).expect("sat works"),
                     payment_address: valid_payment_address_testnet(),
                     payment_deadline: test_ts() + 2 * DAY_IN_SECS,
                 },
@@ -2609,7 +2625,7 @@ pub mod tests {
                 recourser: BillParticipant::Ident(signer.clone()).into(),
                 recoursee: other_party.clone().into(),
                 payment_data: BillPaymentBlockData {
-                    sum: Sum::new_sat(15000).expect("sat works"),
+                    sum: SumV1::new_sat(15000).expect("sat works"),
                     payment_address: valid_payment_address_testnet(),
                     payment_deadline: test_ts() + 2 * RECOURSE_DEADLINE_SECONDS,
                 },
@@ -2753,7 +2769,7 @@ pub mod tests {
             &BillMintBlockData {
                 endorser: BillParticipant::Ident(signer.clone()).into(),
                 endorsee: BillParticipant::Ident(other_party.clone()).into(),
-                sum: Sum::new_sat(5000).expect("sat works"),
+                sum: SumV1::new_sat(5000).expect("sat works"),
                 signatory: Some(BillSignatoryBlockData {
                     node_id: NodeId::new(identity_keys.pub_key(), bitcoin::Network::Testnet),
                     name: Some(Name::new("signatory name").unwrap()),
@@ -2818,7 +2834,7 @@ pub mod tests {
             &BillRequestToPayBlockData {
                 requester: BillParticipant::Ident(signer.clone()).into(),
                 payment_data: BillPaymentBlockData {
-                    sum: Sum::new_sat(500).expect("sat works"),
+                    sum: SumV1::new_sat(500).expect("sat works"),
                     payment_address: valid_payment_address_testnet(),
                     payment_deadline: test_ts() + 2 * PAYMENT_DEADLINE_SECONDS,
                 },
@@ -2886,7 +2902,7 @@ pub mod tests {
                 seller: BillParticipant::Ident(signer.clone()).into(),
                 buyer: BillParticipant::Ident(other_party.clone()).into(),
                 payment_data: BillPaymentBlockData {
-                    sum: Sum::new_sat(5000).expect("sat works"),
+                    sum: SumV1::new_sat(5000).expect("sat works"),
                     payment_address: valid_payment_address_testnet(),
                     payment_deadline: test_ts() + 2 * DAY_IN_SECS,
                 },
@@ -3080,7 +3096,7 @@ pub mod tests {
                 recourser: BillParticipant::Ident(signer.clone()).into(),
                 recoursee: other_party.clone().into(),
                 payment_data: BillPaymentBlockData {
-                    sum: Sum::new_sat(15000).expect("sat works"),
+                    sum: SumV1::new_sat(15000).expect("sat works"),
                     payment_address: valid_payment_address_testnet(),
                     payment_deadline: test_ts() + 2 * RECOURSE_DEADLINE_SECONDS,
                 },
@@ -3232,7 +3248,7 @@ pub mod tests {
             drawee: other_valid_bill_identity_block_data(),
             drawer: valid_bill_identity_block_data(),
             payee: valid_bill_participant_block_data(),
-            sum: Sum::new_sat(500).expect("sat works"),
+            sum: SumV1::new_sat(500).expect("sat works"),
             maturity_date: Date::new("2025-11-12").unwrap(),
             issue_date: Date::new("2025-08-12").unwrap(),
             country_of_payment: Country::FR,
@@ -3272,7 +3288,7 @@ pub mod tests {
         BillRequestToPayBlockData {
             requester: valid_bill_participant_block_data(),
             payment_data: BillPaymentBlockData {
-                sum: Sum::new_sat(500).expect("sat works"),
+                sum: SumV1::new_sat(500).expect("sat works"),
                 payment_address: valid_payment_address_testnet(),
                 payment_deadline: test_ts() + 2 * PAYMENT_DEADLINE_SECONDS,
             },
@@ -3293,7 +3309,7 @@ pub mod tests {
         BillMintBlockData {
             endorser: valid_bill_participant_block_data(),
             endorsee: other_valid_bill_participant_block_data(),
-            sum: Sum::new_sat(500).expect("sat works"),
+            sum: SumV1::new_sat(500).expect("sat works"),
             signatory: Some(valid_bill_signatory_block_data()),
             signing_timestamp: test_ts(),
             signing_address: Some(valid_address()),
@@ -3312,7 +3328,7 @@ pub mod tests {
             seller: valid_bill_participant_block_data(),
             buyer: other_valid_bill_participant_block_data(),
             payment_data: BillPaymentBlockData {
-                sum: Sum::new_sat(500).expect("sat works"),
+                sum: SumV1::new_sat(500).expect("sat works"),
                 payment_address: valid_payment_address_testnet(),
                 payment_deadline: test_ts() + 2 * DAY_IN_SECS,
             },
@@ -3368,7 +3384,7 @@ pub mod tests {
             recourser: valid_bill_participant_block_data(),
             recoursee: other_valid_bill_identity_block_data(),
             payment_data: BillPaymentBlockData {
-                sum: Sum::new_sat(500).expect("sat works"),
+                sum: SumV1::new_sat(500).expect("sat works"),
                 payment_address: valid_payment_address_testnet(),
                 payment_deadline: test_ts() + 2 * RECOURSE_DEADLINE_SECONDS,
             },
@@ -3545,5 +3561,469 @@ pub mod tests {
         let mut chain = BillBlockchain::new_from_blocks(vec![block1, block2]).unwrap();
         chain.truncate_from(BlockId::first().add(10));
         assert_eq!(chain.blocks().len(), 2);
+    }
+
+    fn check_bill_payload_codec<V1, V2>(
+        op_code: BillOpCode,
+        legacy: &V1,
+        expected_files: &[File],
+        files: impl Fn(&mut V2) -> &mut Vec<File>,
+    ) -> V2
+    where
+        V1: borsh::BorshSerialize,
+        V2: BlockPayloadCodec<OpCode = BillOpCode> + std::fmt::Debug + PartialEq + Clone,
+    {
+        let legacy_bytes = borsh::to_vec(legacy).unwrap();
+        let mut current = decode_payload::<V2>(&op_code, 1, &legacy_bytes).unwrap();
+        assert_eq!(V2::CURRENT_VERSION, 2);
+        assert_eq!(V2::SUPPORTED_VERSIONS, &[1, 2]);
+        // Legacy files must be preserved, or default to an empty vector for operations without files
+        assert_eq!(files(&mut current).as_slice(), expected_files,);
+        let current_bytes = current.encode_current().unwrap();
+        // Roundtrip the normalized payload
+        assert_eq!(
+            decode_payload::<V2>(&op_code, 2, &current_bytes,).unwrap(),
+            current,
+        );
+        // Verify that nonempty attachments survive V2 serialization and deserialization
+        let mut with_files = current.clone();
+        files(&mut with_files).push(payload_test_file());
+        let with_files_bytes = with_files.encode_current().unwrap();
+        assert_ne!(with_files_bytes, current_bytes);
+        assert_eq!(
+            decode_payload::<V2>(&op_code, 2, &with_files_bytes,).unwrap(),
+            with_files,
+        );
+
+        // Unknown payload versions remain distinguishable
+        assert!(matches!(
+            decode_payload::<V2>(&op_code, 258, &current_bytes,),
+            Err(Error::UnsupportedBlockPayloadVersion { version: 258 }),
+        ));
+        // Version zero is invalid
+        assert!(matches!(
+            decode_payload::<V2>(&op_code, 0, &current_bytes,),
+            Err(Error::BlockInvalid),
+        ));
+        // Select an opcode that cannot match this type
+        let wrong_op = if V2::matches_op_code(&BillOpCode::Issue) {
+            BillOpCode::Accept
+        } else {
+            BillOpCode::Issue
+        };
+        assert!(matches!(
+            decode_payload::<V2>(&wrong_op, 1, &legacy_bytes,),
+            Err(Error::InvalidBlockOp),
+        ));
+
+        // Both schemas must consume the entire input
+        for (version, mut bytes) in [(1, legacy_bytes.clone()), (2, current_bytes)] {
+            bytes.push(0xff);
+            assert!(decode_payload::<V2>(&op_code, version, &bytes,).is_err());
+        }
+        // V2 remains disabled for production processing
+        assert!(matches!(
+            require_supported_payload_version(&op_code, 2),
+            Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
+        ));
+        // Never write a V2 payload in a legacy envelope
+        assert!(matches!(
+            encode_payload_for_write(&op_code, &current),
+            Err(Error::BlockInvalid),
+        ));
+        // The historical representation is untouched
+        assert_eq!(borsh::to_vec(legacy).unwrap(), legacy_bytes,);
+        current
+    }
+
+    #[test]
+    fn bill_payload_issue_codec() {
+        let mut legacy = valid_bill_issue_block_data();
+        legacy.files.push(payload_test_file());
+        let mut current = check_bill_payload_codec::<_, BillIssueBlockDataV2>(
+            BillOpCode::Issue,
+            &legacy,
+            &legacy.files,
+            |data| &mut data.files,
+        );
+        assert_eq!(
+            current.amount,
+            Amount {
+                amount: legacy.sum.amount(),
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
+        );
+        assert_eq!(current.id, legacy.id);
+        assert_eq!(current.drawer, legacy.drawer);
+        assert_eq!(current.drawee, legacy.drawee);
+        assert_eq!(current.payee, legacy.payee);
+
+        // V1 has no corresponding text fields
+        assert_eq!(current.arbitration_offer_text, None);
+        assert_eq!(current.bill_text, None);
+        // Both fields can be populated in V2 without introducing another serialized schema
+        current.arbitration_offer_text = Some("Example arbitration offer".to_owned());
+        current.bill_text = Some("Example bill text".to_owned());
+        let bytes = current.encode_current().unwrap();
+        assert_eq!(
+            decode_payload::<BillIssueBlockDataV2>(&BillOpCode::Issue, 2, &bytes,).unwrap(),
+            current,
+        );
+        // Explicitly empty and absent are distinct
+        current.bill_text = Some(String::new());
+        let bytes = current.encode_current().unwrap();
+        let decoded =
+            decode_payload::<BillIssueBlockDataV2>(&BillOpCode::Issue, 2, &bytes).unwrap();
+        assert_eq!(decoded.bill_text, Some(String::new()));
+        assert_eq!(decoded, current);
+    }
+
+    #[test]
+    fn monetary_mint_payload_codec() {
+        let legacy = valid_mint_block_data();
+        let current = check_bill_payload_codec::<_, BillMintBlockDataV2>(
+            BillOpCode::Mint,
+            &legacy,
+            &[],
+            |data| &mut data.files,
+        );
+        assert_eq!(
+            current.amount,
+            Amount {
+                amount: legacy.sum.amount(),
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
+        );
+        assert_eq!(current.endorser, legacy.endorser);
+        assert_eq!(current.endorsee, legacy.endorsee);
+    }
+
+    fn assert_upcast_payment_data(current: &BillPaymentBlockDataV2, legacy: &BillPaymentBlockData) {
+        let expected = Amount {
+            amount: legacy.sum.amount(),
+            unit: DEFAULT_CURRENCY_UNIT,
+        };
+        assert_eq!(current.amount.amount(), expected);
+        assert_eq!(current.amount.rate(), sat_identity_rate());
+        assert_eq!(current.settlement_amount, expected);
+        assert_eq!(current.payment_address, legacy.payment_address,);
+        assert_eq!(current.payment_deadline, legacy.payment_deadline,);
+    }
+
+    #[test]
+    fn monetary_request_to_pay_payload_codec() {
+        let legacy = valid_req_to_pay_block_data();
+        let current = check_bill_payload_codec::<_, BillRequestToPayBlockDataV2>(
+            BillOpCode::RequestToPay,
+            &legacy,
+            &[],
+            |data| &mut data.files,
+        );
+        assert_upcast_payment_data(&current.payment_data, &legacy.payment_data);
+        assert_eq!(current.requester, legacy.requester);
+    }
+
+    #[test]
+    fn monetary_offer_to_sell_payload_codec() {
+        let legacy = valid_offer_to_sell_block_data();
+        let current = check_bill_payload_codec::<_, BillOfferToSellBlockDataV2>(
+            BillOpCode::OfferToSell,
+            &legacy,
+            &[],
+            |data| &mut data.files,
+        );
+        assert_upcast_payment_data(&current.payment_data, &legacy.payment_data);
+        assert_eq!(current.seller, legacy.seller);
+        assert_eq!(current.buyer, legacy.buyer);
+    }
+
+    #[test]
+    fn monetary_request_recourse_payload_codec() {
+        let legacy = valid_req_to_recourse_block_data();
+        let current = check_bill_payload_codec::<_, BillRequestRecourseBlockDataV2>(
+            BillOpCode::RequestRecourse,
+            &legacy,
+            &[],
+            |data| &mut data.files,
+        );
+        assert_upcast_payment_data(&current.payment_data, &legacy.payment_data);
+        assert_eq!(current.recourse_reason, legacy.recourse_reason,);
+        assert_eq!(current.recourser, legacy.recourser);
+        assert_eq!(current.recoursee, legacy.recoursee);
+    }
+
+    #[test]
+    fn monetary_legacy_reference_rate_is_not_a_payment_rate() {
+        let mut legacy = valid_req_to_pay_block_data();
+        legacy.payment_data.sum = SumV1::new(
+            1500,
+            CurrencyV1::sat(),
+            "1021.00".parse::<ExchangeRateV1>().unwrap(),
+        )
+        .unwrap();
+        let current = check_bill_payload_codec::<_, BillRequestToPayBlockDataV2>(
+            BillOpCode::RequestToPay,
+            &legacy,
+            &[],
+            |data| &mut data.files,
+        );
+        assert_upcast_payment_data(&current.payment_data, &legacy.payment_data);
+        assert_eq!(current.payment_data.settlement_amount.amount, 1500,);
+        assert_eq!(current.payment_data.amount.rate().rate, Decimal::ONE,);
+    }
+
+    fn check_attachment_only_codec<V1, V2>(
+        op_code: BillOpCode,
+        legacy: &V1,
+        files: impl Fn(&mut V2) -> &mut Vec<File>,
+    ) where
+        V1: borsh::BorshSerialize,
+        V2: BlockPayloadCodec<OpCode = BillOpCode> + std::fmt::Debug + PartialEq + Clone,
+    {
+        let current = check_bill_payload_codec::<V1, V2>(op_code.clone(), legacy, &[], files);
+        let mut expected = borsh::to_vec(legacy).unwrap();
+        expected.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(
+            current.encode_current().unwrap(),
+            expected,
+            "Unexpected V2 wire layout for {op_code:?}",
+        );
+    }
+
+    fn valid_accept_payload_for_codec_test() -> BillAcceptBlockData {
+        BillAcceptBlockData {
+            accepter: valid_bill_identity_block_data(),
+            signatory: Some(valid_bill_signatory_block_data()),
+            signing_timestamp: test_ts(),
+            signing_address: valid_address(),
+            signer_identity_proof: signed_identity_proof_test().into(),
+        }
+    }
+
+    #[test]
+    fn bill_payload_accept_codec() {
+        check_attachment_only_codec::<_, BillAcceptBlockDataV2>(
+            BillOpCode::Accept,
+            &valid_accept_payload_for_codec_test(),
+            |data| &mut data.files,
+        );
+    }
+
+    #[test]
+    fn bill_payload_endorse_codec() {
+        check_attachment_only_codec::<_, BillEndorseBlockDataV2>(
+            BillOpCode::Endorse,
+            &valid_endorse_block_data(),
+            |data| &mut data.files,
+        );
+    }
+
+    #[test]
+    fn bill_payload_request_to_accept_codec() {
+        check_attachment_only_codec::<_, BillRequestToAcceptBlockDataV2>(
+            BillOpCode::RequestToAccept,
+            &valid_req_to_accept_block_data(),
+            |data| &mut data.files,
+        );
+    }
+
+    #[test]
+    fn bill_payload_sell_codec() {
+        check_attachment_only_codec::<_, BillSellBlockDataV2>(
+            BillOpCode::Sell,
+            &valid_sell_block_data(),
+            |data| &mut data.files,
+        );
+    }
+
+    #[test]
+    fn bill_payload_reject_codec() {
+        let legacy = BillRejectBlockData {
+            rejecter: valid_bill_identity_block_data(),
+            signatory: Some(valid_bill_signatory_block_data()),
+            signing_timestamp: test_ts(),
+            signing_address: valid_address(),
+            signer_identity_proof: signed_identity_proof_test().into(),
+        };
+
+        for op_code in [
+            BillOpCode::RejectToAccept,
+            BillOpCode::RejectToPay,
+            BillOpCode::RejectToPayRecourse,
+        ] {
+            check_attachment_only_codec::<_, BillRejectBlockDataV2>(op_code, &legacy, |data| {
+                &mut data.files
+            });
+        }
+    }
+
+    #[test]
+    fn bill_payload_reject_to_buy_codec() {
+        let legacy = BillRejectToBuyBlockData {
+            rejecter: valid_bill_participant_block_data(),
+            signatory: Some(valid_bill_signatory_block_data()),
+            signing_timestamp: test_ts(),
+            signing_address: Some(valid_address()),
+            signer_identity_proof: Some(signed_identity_proof_test().into()),
+        };
+        check_attachment_only_codec::<_, BillRejectToBuyBlockDataV2>(
+            BillOpCode::RejectToBuy,
+            &legacy,
+            |data| &mut data.files,
+        );
+    }
+
+    #[test]
+    fn bill_payload_recourse_codec() {
+        check_attachment_only_codec::<_, BillRecourseBlockDataV2>(
+            BillOpCode::Recourse,
+            &valid_recourse_block_data(),
+            |data| &mut data.files,
+        );
+    }
+
+    #[test]
+    fn monetary_usd_payment_payload_roundtrip() {
+        let legacy = valid_req_to_pay_block_data();
+        let mut current = BillRequestToPayBlockDataV2::try_from(legacy).unwrap();
+        let usd = CurrencyUnit::new("usd").unwrap();
+        let nominal_amount = Amount {
+            amount: 10_000,
+            unit: usd,
+        };
+        let rate = ExchangeRate {
+            rate: Decimal::from_str_exact("1005.005").unwrap(),
+            base: usd,
+            quote: DEFAULT_CURRENCY_UNIT,
+        };
+        current.payment_data = BillPaymentBlockDataV2::new(
+            nominal_amount,
+            rate,
+            current.payment_data.payment_address,
+            current.payment_data.payment_deadline,
+        )
+        .unwrap();
+        assert_eq!(
+            current.payment_data.settlement_amount,
+            Amount {
+                amount: 100_501,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
+        );
+        assert_eq!(current.payment_data.validate(), Ok(()),);
+        let bytes = current.encode_current().unwrap();
+        let decoded =
+            decode_payload::<BillRequestToPayBlockDataV2>(&BillOpCode::RequestToPay, 2, &bytes)
+                .unwrap();
+        assert_eq!(decoded, current);
+        assert_eq!(decoded.payment_data.amount.amount(), nominal_amount,);
+        assert_eq!(decoded.payment_data.amount.rate(), rate,);
+        assert_eq!(decoded.payment_data.validate(), Ok(()),);
+    }
+
+    #[test]
+    fn monetary_inconsistent_settlement_is_invalid() {
+        let legacy = valid_req_to_pay_block_data();
+        let mut current = BillRequestToPayBlockDataV2::try_from(legacy).unwrap();
+        // inconsistent data produced outside the normal payment constructor
+        current.payment_data.settlement_amount.amount += 1;
+        let bytes = current.encode_current().unwrap();
+        let decoded =
+            decode_payload::<BillRequestToPayBlockDataV2>(&BillOpCode::RequestToPay, 2, &bytes)
+                .unwrap();
+        assert_eq!(
+            decoded.payment_data.validate(),
+            Err(ProtocolValidationError::InvalidSum),
+        );
+    }
+
+    fn assert_v2_block_not_enabled<V1, V2>(op_code: BillOpCode, payload: &V2)
+    where
+        V1: BlockPayloadCodec<OpCode = BillOpCode>,
+        V2: BlockPayloadCodec<OpCode = BillOpCode>,
+    {
+        let plaintext = payload.encode_current().unwrap();
+        let bill_keys = BcrKeys::new();
+        let signer_keys = BcrKeys::new();
+        let ciphertext = crypto::encrypt_ecies(&plaintext, &bill_keys.pub_key()).unwrap();
+        let data = encode_block_data(
+            BlockchainType::Bill,
+            BlockDataEncoding::Versioned { payload_version: 2 },
+            EncryptedBlockData {
+                ciphertext,
+                encrypted_chain_key: None,
+            },
+        )
+        .unwrap();
+        let block = BillBlock::new(
+            bill_id_test(),
+            BlockId::first(),
+            Sha256Hash::new("genesis"),
+            data,
+            op_code,
+            &signer_keys,
+            None,
+            &bill_keys,
+            test_ts(),
+            Sha256Hash::from_bytes(&plaintext),
+        )
+        .unwrap();
+        // Cryptographically valid
+        assert!(block.validate_hash());
+        assert!(block.verify());
+        assert!(
+            block
+                .try_validate_plaintext_hash(&bill_keys.get_private_key(),)
+                .unwrap()
+        );
+        assert_eq!(block.payload_version().unwrap(), 2);
+        // The existing V1 reader rejects V2
+        assert!(matches!(
+            block.get_decrypted_block::<V1>(&bill_keys),
+            Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
+        ));
+        // Even selecting the V2 codec explicitly cannot bypass the production registry
+        assert!(matches!(
+            block.get_decrypted_block::<V2>(&bill_keys),
+            Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
+        ));
+        let wrapper = BillBlockPlaintextWrapper {
+            block,
+            plaintext_data_bytes: plaintext,
+        };
+        assert!(matches!(
+            wrapper.decode_payload::<V1>(),
+            Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
+        ));
+        assert!(matches!(
+            wrapper.decode_payload::<V2>(),
+            Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
+        ));
+    }
+
+    #[test]
+    fn monetary_v2_block_not_enabled_for_production_reads() {
+        let mut issue = BillIssueBlockDataV2::try_from(valid_bill_issue_block_data()).unwrap();
+        issue.amount = Amount {
+            amount: 10_000,
+            unit: CurrencyUnit::new("usd").unwrap(),
+        };
+        issue.arbitration_offer_text = Some("Example arbitration offer".to_owned());
+        issue.bill_text = Some("Example bill text".to_owned());
+        issue.files.push(payload_test_file());
+        assert_v2_block_not_enabled::<BillIssueBlockData, BillIssueBlockDataV2>(
+            BillOpCode::Issue,
+            &issue,
+        );
+    }
+
+    #[test]
+    fn bill_payload_v2_accept_not_enabled_for_production_reads() {
+        let mut accept = BillAcceptBlockDataV2::from(valid_accept_payload_for_codec_test());
+        accept.files.push(payload_test_file());
+        assert_v2_block_not_enabled::<BillAcceptBlockData, BillAcceptBlockDataV2>(
+            BillOpCode::Accept,
+            &accept,
+        );
     }
 }
