@@ -72,6 +72,8 @@ pub enum EbillFfiErrorCode {
     NoFileForFileUploadId,
     NotFound,
     InvalidIncomingBlock,
+    UnsupportedBlockDataEnvelopeVersion,
+    UnsupportedBlockPayloadVersion,
     Internal,
     ExternalApi,
     Crypto,
@@ -223,6 +225,12 @@ fn notification_service_error_data(e: NotificationServiceError) -> EbillFfiError
         NotificationServiceError::NotFound => err_404(e, EbillFfiErrorCode::NotFound),
         NotificationServiceError::InvalidIncomingBlock(e) => {
             err_500(e, EbillFfiErrorCode::InvalidIncomingBlock)
+        }
+        NotificationServiceError::UnsupportedBlockDataEnvelopeVersion { .. } => {
+            err_500(e, EbillFfiErrorCode::UnsupportedBlockDataEnvelopeVersion)
+        }
+        NotificationServiceError::UnsupportedBlockPayloadVersion { .. } => {
+            err_500(e, EbillFfiErrorCode::UnsupportedBlockPayloadVersion)
         }
     }
 }

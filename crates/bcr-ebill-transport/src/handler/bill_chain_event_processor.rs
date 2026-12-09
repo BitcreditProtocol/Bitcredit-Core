@@ -172,6 +172,9 @@ impl BillChainEventProcessorApi for BillChainEventProcessor {
                         .await
                     {
                         Ok(chain) => chain,
+                        Err(e) if e.is_unsupported_block_version() => {
+                            return Err(e);
+                        }
                         Err(e) => {
                             debug!(
                                 "Bill chain candidate could not produce a valid prefix for {bill_id}: {e}"
@@ -405,6 +408,9 @@ impl BillChainEventProcessorApi for BillChainEventProcessor {
                         )
                         .into(),
                     ));
+                }
+                if let Err(e) = validate_remote_plaintext(&block, &keys) {
+                    return classify_verified_application_result(Err(e));
                 }
                 let issue: BillIssueBlockData = match block.get_decrypted_block(&keys) {
                     Ok(issue) => issue,
@@ -931,6 +937,9 @@ impl BillChainEventProcessor {
                 Ok(candidate_chain) => {
                     prepared.chain = candidate_chain;
                 }
+                Err(e) if e.is_unsupported_block_version() => {
+                    return Err(e);
+                }
                 Err(e) => {
                     debug!(
                         "Ignoring invalid bill chain tail starting at block {} for {}: {e}",
@@ -1014,6 +1023,9 @@ impl BillChainEventProcessor {
             {
                 Ok(next_chain) => {
                     candidate_chain = next_chain;
+                }
+                Err(e) if e.is_unsupported_block_version() => {
+                    return Err(e);
                 }
                 Err(e) => {
                     debug!(

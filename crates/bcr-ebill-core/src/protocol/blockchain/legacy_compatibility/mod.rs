@@ -479,6 +479,30 @@ fn versioned_bill_block_extends_legacy_chain() {
         .unwrap();
         assert!(wrapper.block.validate_hash());
         assert!(wrapper.block.verify());
+
+        assert!(
+            wrapper
+                .block
+                .try_validate_plaintext_hash(&bill_keys.get_private_key(),)
+                .unwrap()
+        );
+        // Changing the envelope version makes the encryption representation uninterpretable to this reader
+        let mut unsupported = wrapper.block.clone();
+        unsupported.data[5] = 2;
+        assert!(matches!(
+            unsupported.try_validate_plaintext_hash(&bill_keys.get_private_key(),),
+            Err(Error::UnsupportedBlockDataEnvelopeVersion { version: 2 })
+        ));
+        // The boolean convenience interface is fail-closed
+        assert!(!unsupported.validate_plaintext_hash(&bill_keys.get_private_key(),));
+        // A supported envelope with a wrong plaintext commitment is distinguishable from an unsupported envelope
+        let mut bad_commitment = wrapper.block.clone();
+        bad_commitment.plaintext_hash = Sha256Hash::from_bytes(b"wrong plaintext commitment");
+        assert!(
+            !bad_commitment
+                .try_validate_plaintext_hash(&bill_keys.get_private_key(),)
+                .unwrap()
+        );
         assert!(
             wrapper
                 .block
@@ -535,6 +559,31 @@ fn versioned_company_block_extends_legacy_chain() {
         .unwrap();
         assert!(wrapper.block.validate_hash());
         assert!(wrapper.block.verify());
+
+        assert!(
+            wrapper
+                .block
+                .try_validate_plaintext_hash(&company_keys.get_private_key(),)
+                .unwrap()
+        );
+        // Changing the envelope version makes the encryption representation uninterpretable to this reader
+        let mut unsupported = wrapper.block.clone();
+        unsupported.data[5] = 2;
+        assert!(matches!(
+            unsupported.try_validate_plaintext_hash(&company_keys.get_private_key(),),
+            Err(Error::UnsupportedBlockDataEnvelopeVersion { version: 2 })
+        ));
+        // The boolean convenience interface is fail-closed
+        assert!(!unsupported.validate_plaintext_hash(&company_keys.get_private_key(),));
+        // A supported envelope with a wrong plaintext commitment is distinguishable from an unsupported envelope
+        let mut bad_commitment = wrapper.block.clone();
+        bad_commitment.plaintext_hash = Sha256Hash::from_bytes(b"wrong plaintext commitment");
+        assert!(
+            !bad_commitment
+                .try_validate_plaintext_hash(&company_keys.get_private_key(),)
+                .unwrap()
+        );
+
         assert!(
             wrapper
                 .block
@@ -587,6 +636,31 @@ fn versioned_identity_block_extends_legacy_chain() {
             SchnorrSignature::sign(&wrapper.block.hash, &keys.get_private_key()).unwrap();
         assert!(wrapper.block.validate_hash());
         assert!(wrapper.block.verify());
+
+        assert!(
+            wrapper
+                .block
+                .try_validate_plaintext_hash(&keys.get_private_key(),)
+                .unwrap()
+        );
+        // Changing the envelope version makes the encryption representation uninterpretable to this reader
+        let mut unsupported = wrapper.block.clone();
+        unsupported.data[5] = 2;
+        assert!(matches!(
+            unsupported.try_validate_plaintext_hash(&keys.get_private_key(),),
+            Err(Error::UnsupportedBlockDataEnvelopeVersion { version: 2 })
+        ));
+        // The boolean convenience interface is fail-closed
+        assert!(!unsupported.validate_plaintext_hash(&keys.get_private_key(),));
+        // A supported envelope with a wrong plaintext commitment is distinguishable from an unsupported envelope
+        let mut bad_commitment = wrapper.block.clone();
+        bad_commitment.plaintext_hash = Sha256Hash::from_bytes(b"wrong plaintext commitment");
+        assert!(
+            !bad_commitment
+                .try_validate_plaintext_hash(&keys.get_private_key(),)
+                .unwrap()
+        );
+
         assert!(
             wrapper
                 .block

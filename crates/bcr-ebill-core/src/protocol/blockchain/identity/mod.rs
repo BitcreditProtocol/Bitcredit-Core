@@ -3,7 +3,7 @@ use super::Result;
 use super::bill::BillOpCode;
 use super::block_data::{
     EncryptedBlockData, decode_block_data, decrypt_supported_block_data, encode_block_data,
-    validate_block_plaintext_hash,
+    try_validate_block_plaintext_hash,
 };
 use super::{Block, Blockchain};
 use crate::protocol::Country;
@@ -452,8 +452,8 @@ impl Block for IdentityBlock {
         true
     }
 
-    fn validate_plaintext_hash(&self, private_key: &SecretKey) -> bool {
-        validate_block_plaintext_hash(BlockchainType::Identity, self, private_key)
+    fn try_validate_plaintext_hash(&self, private_key: &SecretKey) -> Result<bool> {
+        try_validate_block_plaintext_hash(BlockchainType::Identity, self, private_key)
     }
 
     fn get_block_data_to_hash(&self) -> Self::BlockDataToHash {

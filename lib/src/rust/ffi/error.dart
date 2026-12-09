@@ -81,6 +81,8 @@ enum EbillFfiErrorCode {
   noFileForFileUploadId,
   notFound,
   invalidIncomingBlock,
+  unsupportedBlockDataEnvelopeVersion,
+  unsupportedBlockPayloadVersion,
   internal,
   externalApi,
   crypto,

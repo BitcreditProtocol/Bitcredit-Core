@@ -203,6 +203,9 @@ impl IdentityChainEventProcessorApi for IdentityChainEventProcessor {
                         .prepare_identity_chain_valid_prefix(&blocks, &key_pair)
                     {
                         Ok(prepared) => prepared,
+                        Err(e) if e.is_unsupported_block_version() => {
+                            return Err(e);
+                        }
                         Err(e) => {
                             debug!(
                                 "Identity chain candidate could not even produce a valid genesis for {}: {e}",
@@ -459,6 +462,9 @@ impl IdentityChainEventProcessorApi for IdentityChainEventProcessor {
                     .into(),
                 ));
             }
+            if let Err(e) = validate_remote_plaintext(&block, &keys) {
+                return classify_verified_application_result(Err(e));
+            }
             let payload = match block.get_block_data(&keys) {
                 Ok(payload) => payload,
                 Err(e) => {
@@ -698,6 +704,9 @@ impl IdentityChainEventProcessor {
                     chain = candidate_chain;
                     identity = candidate_identity;
                     prepared_blocks.push(prepared);
+                }
+                Err(e) if e.is_unsupported_block_version() => {
+                    return Err(e);
                 }
                 Err(e) => {
                     warn!(

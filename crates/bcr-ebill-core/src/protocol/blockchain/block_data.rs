@@ -8,7 +8,6 @@ use crate::protocol::{Sha256Hash, crypto};
 use bitcoin::secp256k1::SecretKey;
 use borsh::{from_slice, to_vec};
 use borsh_derive::{BorshDeserialize, BorshSerialize};
-use log::error;
 
 /// Cannot occur in a valid legacy (pre-versioning) encrypted container
 /// Bill/company: zero-length ciphertext followed by an invalid Borsh Option discriminant (0xff)
@@ -151,21 +150,13 @@ pub(super) fn require_v1_block_data(chain: BlockchainType, bytes: &[u8]) -> Resu
     require_v1_payload(version)
 }
 
-pub(super) fn validate_block_plaintext_hash<B: Block>(
+pub(super) fn try_validate_block_plaintext_hash<B: Block>(
     chain: BlockchainType,
     block: &B,
     private_key: &SecretKey,
-) -> bool {
-    match decrypt_block_data(chain, block.data(), private_key) {
-        Ok((_, plaintext)) => block.plaintext_hash() == &Sha256Hash::from_bytes(&plaintext),
-        Err(e) => {
-            error!(
-                "Error validating plaintext hash for block {}: {e}",
-                block.id(),
-            );
-            false
-        }
-    }
+) -> Result<bool> {
+    let (_, plaintext) = decrypt_block_data(chain, block.data(), private_key)?;
+    Ok(block.plaintext_hash() == &Sha256Hash::from_bytes(&plaintext))
 }
 
 #[cfg(test)]
