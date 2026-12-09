@@ -13,6 +13,9 @@ use super::block::{
 };
 use crate::protocol::blockchain::payload::require_payload_version;
 use crate::protocol::blockchain::{BlockPayloadCodec, Error, Result as BlockResult};
+use crate::protocol::constants::{
+    ACCEPT_DEADLINE_SECONDS, PAYMENT_DEADLINE_SECONDS, RECOURSE_DEADLINE_SECONDS,
+};
 use crate::protocol::money::{
     Amount, ExchangeRate, RatedAmount, calculate_settlement_amount, legacy_sat_amount,
     sat_identity_rate, validate_settlement_amount,
@@ -24,6 +27,8 @@ use crate::protocol::{
 use bcr_common::core::BillId;
 use borsh_derive::{BorshDeserialize, BorshSerialize};
 use serde::Serialize;
+
+use crate::protocol::money::validate_bill_amount;
 
 #[derive(BorshSerialize, BorshDeserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct BillPaymentBlockDataV2 {
@@ -126,6 +131,23 @@ impl TryFrom<BillIssueBlockData> for BillIssueBlockDataV2 {
     }
 }
 
+impl BillIssueBlockDataV2 {
+    pub(super) fn validate_legacy_rules(&self) -> Result<(), ProtocolValidationError> {
+        if self.drawee.node_id == self.payee.node_id() {
+            return Err(ProtocolValidationError::DraweeCantBePayee);
+        }
+        Ok(())
+    }
+}
+
+impl Validate for BillIssueBlockDataV2 {
+    fn validate(&self) -> Result<(), ProtocolValidationError> {
+        self.validate_legacy_rules()?;
+        validate_bill_amount(&self.amount)?;
+        Ok(())
+    }
+}
+
 #[derive(BorshSerialize, BorshDeserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct BillRequestToPayBlockDataV2 {
     pub requester: BillParticipantBlockData,
@@ -150,6 +172,26 @@ impl TryFrom<BillRequestToPayBlockData> for BillRequestToPayBlockDataV2 {
             signer_identity_proof: old.signer_identity_proof,
             files: Vec::new(),
         })
+    }
+}
+
+impl BillRequestToPayBlockDataV2 {
+    pub(super) fn validate_legacy_rules(&self) -> Result<(), ProtocolValidationError> {
+        let minimum_deadline = self.signing_timestamp + PAYMENT_DEADLINE_SECONDS;
+        if !minimum_deadline
+            .deadline_is_at_or_after_end_of_day_of(&self.payment_data.payment_deadline)
+        {
+            return Err(ProtocolValidationError::DeadlineBeforeMinimum);
+        }
+        Ok(())
+    }
+}
+
+impl Validate for BillRequestToPayBlockDataV2 {
+    fn validate(&self) -> Result<(), ProtocolValidationError> {
+        self.validate_legacy_rules()?;
+        self.payment_data.validate()?;
+        Ok(())
     }
 }
 
@@ -179,6 +221,29 @@ impl TryFrom<BillOfferToSellBlockData> for BillOfferToSellBlockDataV2 {
             signer_identity_proof: old.signer_identity_proof,
             files: Vec::new(),
         })
+    }
+}
+
+impl BillOfferToSellBlockDataV2 {
+    pub(super) fn validate_legacy_rules(&self) -> Result<(), ProtocolValidationError> {
+        if self.buyer.node_id() == self.seller.node_id() {
+            return Err(ProtocolValidationError::BuyerCantBeSeller);
+        }
+        if !self
+            .signing_timestamp
+            .deadline_is_at_or_after_end_of_day_of(&self.payment_data.payment_deadline)
+        {
+            return Err(ProtocolValidationError::DeadlineBeforeMinimum);
+        }
+        Ok(())
+    }
+}
+
+impl Validate for BillOfferToSellBlockDataV2 {
+    fn validate(&self) -> Result<(), ProtocolValidationError> {
+        self.validate_legacy_rules()?;
+        self.payment_data.validate()?;
+        Ok(())
     }
 }
 
@@ -213,6 +278,29 @@ impl TryFrom<BillRequestRecourseBlockData> for BillRequestRecourseBlockDataV2 {
     }
 }
 
+impl BillRequestRecourseBlockDataV2 {
+    pub(super) fn validate_legacy_rules(&self) -> Result<(), ProtocolValidationError> {
+        if self.recoursee.node_id == self.recourser.node_id() {
+            return Err(ProtocolValidationError::RecourserCantBeRecoursee);
+        }
+        let minimum_deadline = self.signing_timestamp + RECOURSE_DEADLINE_SECONDS;
+        if !minimum_deadline
+            .deadline_is_at_or_after_end_of_day_of(&self.payment_data.payment_deadline)
+        {
+            return Err(ProtocolValidationError::DeadlineBeforeMinimum);
+        }
+        Ok(())
+    }
+}
+
+impl Validate for BillRequestRecourseBlockDataV2 {
+    fn validate(&self) -> Result<(), ProtocolValidationError> {
+        self.validate_legacy_rules()?;
+        self.payment_data.validate()?;
+        Ok(())
+    }
+}
+
 #[derive(BorshSerialize, BorshDeserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct BillMintBlockDataV2 {
     pub endorser: BillParticipantBlockData,
@@ -239,6 +327,23 @@ impl TryFrom<BillMintBlockData> for BillMintBlockDataV2 {
             signer_identity_proof: old.signer_identity_proof,
             files: Vec::new(),
         })
+    }
+}
+
+impl BillMintBlockDataV2 {
+    pub(super) fn validate_legacy_rules(&self) -> Result<(), ProtocolValidationError> {
+        if self.endorser.node_id() == self.endorsee.node_id() {
+            return Err(ProtocolValidationError::EndorserCantBeEndorsee);
+        }
+        Ok(())
+    }
+}
+
+impl Validate for BillMintBlockDataV2 {
+    fn validate(&self) -> Result<(), ProtocolValidationError> {
+        self.validate_legacy_rules()?;
+        validate_bill_amount(&self.amount)?;
+        Ok(())
     }
 }
 
@@ -360,6 +465,16 @@ pub struct BillEndorseBlockDataV2 {
     pub files: Vec<File>,
 }
 
+impl Validate for BillEndorseBlockDataV2 {
+    fn validate(&self) -> Result<(), ProtocolValidationError> {
+        if self.endorser.node_id() == self.endorsee.node_id() {
+            return Err(ProtocolValidationError::EndorserCantBeEndorsee);
+        }
+
+        Ok(())
+    }
+}
+
 #[derive(BorshSerialize, BorshDeserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct BillRequestToAcceptBlockDataV2 {
     pub requester: BillParticipantBlockData,
@@ -371,6 +486,20 @@ pub struct BillRequestToAcceptBlockDataV2 {
     pub files: Vec<File>,
 }
 
+impl Validate for BillRequestToAcceptBlockDataV2 {
+    fn validate(&self) -> Result<(), ProtocolValidationError> {
+        let minimum_deadline = self.signing_timestamp + ACCEPT_DEADLINE_SECONDS;
+
+        if !minimum_deadline
+            .deadline_is_at_or_after_end_of_day_of(&self.acceptance_deadline_timestamp)
+        {
+            return Err(ProtocolValidationError::DeadlineBeforeMinimum);
+        }
+
+        Ok(())
+    }
+}
+
 #[derive(BorshSerialize, BorshDeserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct BillSellBlockDataV2 {
     pub seller: BillParticipantBlockData,
@@ -380,6 +509,16 @@ pub struct BillSellBlockDataV2 {
     pub signing_address: Option<PostalAddress>,
     pub signer_identity_proof: Option<BillSignerIdentityProofBlockdata>,
     pub files: Vec<File>,
+}
+
+impl Validate for BillSellBlockDataV2 {
+    fn validate(&self) -> Result<(), ProtocolValidationError> {
+        if self.buyer.node_id() == self.seller.node_id() {
+            return Err(ProtocolValidationError::BuyerCantBeSeller);
+        }
+
+        Ok(())
+    }
 }
 
 #[derive(BorshSerialize, BorshDeserialize, Serialize, Debug, Clone, PartialEq)]
@@ -411,6 +550,16 @@ pub struct BillRecourseBlockDataV2 {
     pub signing_address: Option<PostalAddress>,
     pub signer_identity_proof: Option<BillSignerIdentityProofBlockdata>,
     pub files: Vec<File>,
+}
+
+impl Validate for BillRecourseBlockDataV2 {
+    fn validate(&self) -> Result<(), ProtocolValidationError> {
+        if self.recoursee.node_id == self.recourser.node_id() {
+            return Err(ProtocolValidationError::RecourserCantBeRecoursee);
+        }
+
+        Ok(())
+    }
 }
 
 // implement legacy upcasting for the new files field

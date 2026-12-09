@@ -9,6 +9,7 @@ import '../data/bill.dart';
 import '../data/company.dart';
 import '../data/contact.dart';
 import '../data/identity.dart';
+import '../data/money.dart';
 import '../data/notification.dart';
 import '../error.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';

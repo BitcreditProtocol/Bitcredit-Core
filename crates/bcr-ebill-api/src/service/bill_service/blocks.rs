@@ -206,6 +206,10 @@ impl BillService {
                         self.config.bitcoin_network(),
                     )?
                 };
+                let legacy_issue_sum = blockchain
+                    .get_first_version_bill(bill_keys)
+                    .map_err(|e| Error::Protocol(e.into()))?
+                    .sum;
                 // calculate payment address with unique tweak
                 let block_data = BillRequestToPayBlockData {
                     requester: if holder_is_anon {
@@ -215,7 +219,7 @@ impl BillService {
                         signer_public_data.clone().into()
                     },
                     payment_data: BillPaymentBlockData {
-                        sum: bill.sum.clone(),
+                        sum: legacy_issue_sum,
                         payment_address: address_to_pay,
                         payment_deadline: *payment_deadline_timestamp,
                     },
@@ -254,13 +258,15 @@ impl BillService {
                 recourse_deadline_timestamp,
             ) => {
                 validate_node_id_network(&recoursee.node_id, self.config.bitcoin_network())?;
-                let (sum, reason) = match *recourse_reason {
+                let (sum, reason) = match recourse_reason {
                     RecourseReason::Accept => {
-                        (bill.sum.clone(), BillRecourseReasonBlockData::Accept)
+                        let legacy_issue_sum = blockchain
+                            .get_first_version_bill(bill_keys)
+                            .map_err(|e| Error::Protocol(e.into()))?
+                            .sum;
+                        (legacy_issue_sum, BillRecourseReasonBlockData::Accept)
                     }
-                    RecourseReason::Pay(ref sum) => {
-                        (sum.to_owned(), BillRecourseReasonBlockData::Pay)
-                    }
+                    RecourseReason::Pay(sum) => (sum.clone(), BillRecourseReasonBlockData::Pay),
                 };
                 // calculate payment address with unique tweak
                 let address_to_pay = get_address_to_pay(

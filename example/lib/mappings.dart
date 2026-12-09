@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:ebill_flutter_ffi/data/bill.dart' as bill_data;
+import 'package:ebill_flutter_ffi/data/money.dart' as money_data;
 import 'package:ebill_flutter_ffi/data/company.dart' as company_data;
 import 'package:ebill_flutter_ffi/data/contact.dart' as contact_data;
 import 'package:ebill_flutter_ffi/data/identity.dart' as identity_data;
@@ -58,9 +59,9 @@ Object? _simplify(Object? value) {
     return {
       'currency': value.currency,
       'balances': {
-        'payee': value.balances.payee.sum,
-        'payer': value.balances.payer.sum,
-        'contingent': value.balances.contingent.sum,
+        'payee': _simplify(value.balances.payee.amount),
+        'payer': _simplify(value.balances.payer.amount),
+        'contingent': _simplify(value.balances.contingent.amount),
       },
     };
   }
@@ -382,8 +383,7 @@ Object? _simplify(Object? value) {
       'cityOfIssuing': value.cityOfIssuing,
       'countryOfPayment': value.countryOfPayment,
       'cityOfPayment': value.cityOfPayment,
-      'currency': value.currency,
-      'sum': value.sum,
+      'amount': _simplify(value.amount),
       'files': _simplify(value.files),
       'activeNotification': _simplify(value.activeNotification),
     };
@@ -483,8 +483,8 @@ Object? _simplify(Object? value) {
   if (value is bill_data.BillCallerPaymentStateFfi) {
     return {
       'timeOfRequest': _simplify(value.timeOfRequest),
-      'currency': value.currency,
-      'sum': value.sum,
+      'ratedAmount': _simplify(value.ratedAmount),
+      'settlementAmount': _simplify(value.settlementAmount),
       'addressToPay': value.addressToPay,
       'status': _simplify(value.status),
       'paymentDeadline': _simplify(value.paymentDeadline),
@@ -536,8 +536,8 @@ Object? _simplify(Object? value) {
   if (value is bill_data.BillWaitingStatePaymentDataFfi) {
     return {
       'timeOfRequest': _simplify(value.timeOfRequest),
-      'currency': value.currency,
-      'sum': value.sum,
+      'ratedAmount': _simplify(value.ratedAmount),
+      'settlementAmount': _simplify(value.settlementAmount),
       'addressToPay': value.addressToPay,
       'txId': value.txId,
       'inMempool': value.inMempool,
@@ -570,6 +570,28 @@ Object? _simplify(Object? value) {
     };
   }
 
+  if (value is money_data.RatedAmountFfi){
+    return {
+      'amount': _simplify(value.amount),
+      'rate': _simplify(value.rate),
+    };
+  }
+
+  if (value is money_data.AmountFfi) {
+    return {
+      'amount': _simplify(value.amount),
+      'unit': value.unit,
+    };
+  }
+
+  if (value is money_data.ExchangeRateFfi) {
+    return {
+      'rate': value.rate,
+      'base': value.base,
+      'quote': value.quote,
+    };
+  }
+
   if (value is bill_data.LightBitcreditBillFfi) {
     return {
       'id': value.id,
@@ -579,8 +601,7 @@ Object? _simplify(Object? value) {
       'endorsee': _simplify(value.endorsee),
       'activeNotification':
           _simplify(value.activeNotification),
-      'sum': value.sum,
-      'currency': value.currency,
+      'amount': _simplify(value.amount),
       'issueDate': value.issueDate,
       'timeOfDrawing': _simplify(value.timeOfDrawing),
       'timeOfMaturity': _simplify(value.timeOfMaturity),
@@ -742,8 +763,8 @@ Object? _simplify(Object? value) {
       'timeOfRequest': _simplify(value.timeOfRequest),
       'buyer': _simplify(value.buyer),
       'seller': _simplify(value.seller),
-      'currency': value.currency,
-      'sum': value.sum,
+      'ratedAmount': _simplify(value.ratedAmount),
+      'settlementAmount': _simplify(value.settlementAmount),
       'addressToPay': value.addressToPay,
       'privateDescriptorToSpend':
           value.privateDescriptorToSpend,
@@ -756,8 +777,8 @@ Object? _simplify(Object? value) {
       'timeOfRequest': _simplify(value.timeOfRequest),
       'payer': _simplify(value.payer),
       'payee': _simplify(value.payee),
-      'currency': value.currency,
-      'sum': value.sum,
+      'ratedAmount': _simplify(value.ratedAmount),
+      'settlementAmount': _simplify(value.settlementAmount),
       'addressToPay': value.addressToPay,
       'privateDescriptorToSpend':
           value.privateDescriptorToSpend,
@@ -770,8 +791,8 @@ Object? _simplify(Object? value) {
       'timeOfRequest': _simplify(value.timeOfRequest),
       'recourser': _simplify(value.recourser),
       'recoursee': _simplify(value.recoursee),
-      'currency': value.currency,
-      'sum': value.sum,
+      'ratedAmount': _simplify(value.ratedAmount),
+      'settlementAmount': _simplify(value.settlementAmount),
       'addressToPay': value.addressToPay,
       'privateDescriptorToSpend':
           value.privateDescriptorToSpend,

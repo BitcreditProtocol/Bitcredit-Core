@@ -1,16 +1,15 @@
-use crate::Config;
-use crate::util::validate_node_id_network;
-
 use super::Result;
 use super::{
     bill_service::BillServiceApi, company_service::CompanyServiceApi,
     contact_service::ContactServiceApi,
 };
+use crate::Config;
+use crate::util::validate_node_id_network;
 use async_trait::async_trait;
 use bcr_ebill_core::application::bill::BillsFilterRole;
-use bcr_ebill_core::protocol::Currency;
 use bcr_ebill_core::protocol::blockchain::bill::participant::BillParticipant;
 use bcr_ebill_core::protocol::crypto::BcrKeys;
+use bcr_ebill_core::protocol::money::CurrencyUnit;
 use log::debug;
 use std::sync::Arc;
 
@@ -24,7 +23,7 @@ pub trait SearchServiceApi: ServiceTraitBounds {
     async fn search(
         &self,
         search_term: &str,
-        currency: &Currency,
+        currency: &CurrencyUnit,
         item_types: &[GeneralSearchFilterItemType],
         caller_public_data: &BillParticipant,
         caller_keys: &BcrKeys,
@@ -63,7 +62,7 @@ impl SearchServiceApi for SearchService {
     async fn search(
         &self,
         search_term: &str,
-        currency: &Currency,
+        currency: &CurrencyUnit,
         item_types: &[GeneralSearchFilterItemType],
         caller_public_data: &BillParticipant,
         caller_keys: &BcrKeys,

@@ -21,7 +21,11 @@ use crate::{
     },
     util::get_uuid_v4,
 };
-use bcr_common::{cashu::nut02 as cdk02, ecash};
+use bcr_common::{
+    cashu::nut02 as cdk02,
+    core::amount::Amount,
+    ecash::{self, DEFAULT_CURRENCY_UNIT},
+};
 use bcr_ebill_core::{
     application::{
         ValidationError,
@@ -54,6 +58,7 @@ use bcr_ebill_core::{
         },
         event::ActionType,
         mint::{MintOffer, MintRequest, MintRequestStatus},
+        money::{legacy_sat_sum_for_write, sat_identity_rate},
     },
 };
 use bitcoin::hashes::sha256::Hash as Sha256HexHash;
@@ -79,16 +84,25 @@ async fn get_bill_balances_baseline() {
     let company_node_id = NodeId::new(company_keys.pub_key(), bitcoin::Network::Testnet);
 
     let mut bill1 = get_baseline_bill(&bill_id_test());
-    bill1.sum = Sum::new_sat(1000).expect("sat works");
+    bill1.amount = Amount {
+        amount: 1000,
+        unit: DEFAULT_CURRENCY_UNIT,
+    };
     bill1.drawee = bill_identified_participant_only_node_id(identity.identity.node_id.clone());
     let mut bill2 = get_baseline_bill(&bill_id_test_other());
-    bill2.sum = Sum::new_sat(2000).expect("sat works");
+    bill2.amount = Amount {
+        amount: 2000,
+        unit: DEFAULT_CURRENCY_UNIT,
+    };
     bill2.drawee = bill_identified_participant_only_node_id(company_node_id.clone());
     bill2.payee = BillParticipant::Ident(bill_identified_participant_only_node_id(
         identity.identity.node_id.clone(),
     ));
     let mut bill3 = get_baseline_bill(&bill_id_test_other2());
-    bill3.sum = Sum::new_sat(20000).expect("sat works");
+    bill3.amount = Amount {
+        amount: 20000,
+        unit: DEFAULT_CURRENCY_UNIT,
+    };
     bill3.drawer = bill_identified_participant_only_node_id(identity.identity.node_id.clone());
     bill3.payee = BillParticipant::Ident(bill_identified_participant_only_node_id(
         company_node_id.clone(),
@@ -130,29 +144,38 @@ async fn get_bill_balances_baseline() {
     // for identity
     let res = service
         .get_bill_balances(
-            &Currency::sat(),
+            &DEFAULT_CURRENCY_UNIT,
             &BillParticipant::Ident(BillIdentParticipant::new(identity.identity.clone()).unwrap()),
             &identity.key_pair,
         )
         .await;
     assert!(res.is_ok());
     assert_eq!(
-        res.as_ref().unwrap().payer.sum,
-        Sum::new_sat(1000).expect("sat works")
+        res.as_ref().unwrap().payer.amount,
+        Amount {
+            amount: 1000,
+            unit: DEFAULT_CURRENCY_UNIT,
+        }
     );
     assert_eq!(
-        res.as_ref().unwrap().payee.sum,
-        Sum::new_sat(2000).expect("sat works")
+        res.as_ref().unwrap().payee.amount,
+        Amount {
+            amount: 2000,
+            unit: DEFAULT_CURRENCY_UNIT,
+        }
     );
     assert_eq!(
-        res.as_ref().unwrap().contingent.sum,
-        Sum::new_sat(20000).expect("sat works")
+        res.as_ref().unwrap().contingent.amount,
+        Amount {
+            amount: 20000,
+            unit: DEFAULT_CURRENCY_UNIT,
+        }
     );
 
     // for company
     let res_comp = service
         .get_bill_balances(
-            &Currency::sat(),
+            &DEFAULT_CURRENCY_UNIT,
             &BillParticipant::Ident(bill_identified_participant_only_node_id(
                 company_node_id.clone(),
             )),
@@ -161,16 +184,25 @@ async fn get_bill_balances_baseline() {
         .await;
     assert!(res_comp.is_ok());
     assert_eq!(
-        res_comp.as_ref().unwrap().payer.sum,
-        Sum::new_sat(2000).expect("sat works")
+        res_comp.as_ref().unwrap().payer.amount,
+        Amount {
+            amount: 2000,
+            unit: DEFAULT_CURRENCY_UNIT,
+        }
     );
     assert_eq!(
-        res_comp.as_ref().unwrap().payee.sum,
-        Sum::new_sat(20000).expect("sat works")
+        res_comp.as_ref().unwrap().payee.amount,
+        Amount {
+            amount: 20000,
+            unit: DEFAULT_CURRENCY_UNIT,
+        }
     );
     assert_eq!(
-        res_comp.as_ref().unwrap().contingent.sum,
-        Sum::new_sat_zero_allowed(0)
+        res_comp.as_ref().unwrap().contingent.amount,
+        Amount {
+            amount: 0,
+            unit: DEFAULT_CURRENCY_UNIT,
+        }
     );
 }
 
@@ -184,18 +216,27 @@ async fn get_search_bill() {
     let mut bill1 = get_baseline_bill(&bill_id_test());
     let bill1_payee = bill1.payee.clone();
     bill1.issue_date = Date::new("2020-05-01").unwrap();
-    bill1.sum = Sum::new_sat(1000).expect("sat works");
+    bill1.amount = Amount {
+        amount: 1000,
+        unit: DEFAULT_CURRENCY_UNIT,
+    };
     bill1.drawee = bill_identified_participant_only_node_id(identity.identity.node_id.clone());
     let mut bill2 = get_baseline_bill(&bill_id_test_other());
     bill2.issue_date = Date::new("2030-05-01").unwrap();
-    bill2.sum = Sum::new_sat(2000).expect("sat works");
+    bill2.amount = Amount {
+        amount: 2000,
+        unit: DEFAULT_CURRENCY_UNIT,
+    };
     bill2.drawee = bill_identified_participant_only_node_id(company_node_id.clone());
     let mut payee = bill_identified_participant_only_node_id(identity.identity.node_id.clone());
     payee.name = Name::new("hayek").unwrap();
     bill2.payee = BillParticipant::Ident(payee.clone());
     let mut bill3 = get_baseline_bill(&bill_id_test_other2());
     bill3.issue_date = Date::new("2030-05-01").unwrap();
-    bill3.sum = Sum::new_sat(20000).expect("sat works");
+    bill3.amount = Amount {
+        amount: 20000,
+        unit: DEFAULT_CURRENCY_UNIT,
+    };
     bill3.drawer = bill_identified_participant_only_node_id(identity.identity.node_id.clone());
     bill3.payee = BillParticipant::Ident(bill_identified_participant_only_node_id(
         company_node_id.clone(),
@@ -234,7 +275,7 @@ async fn get_search_bill() {
     let service = get_service(ctx);
     let res_all_comp = service
         .search_bills(
-            &Currency::sat(),
+            &DEFAULT_CURRENCY_UNIT,
             &None,
             None,
             None,
@@ -250,7 +291,7 @@ async fn get_search_bill() {
     assert_eq!(res_all_comp.as_ref().unwrap().len(), 2);
     let res_all = service
         .search_bills(
-            &Currency::sat(),
+            &DEFAULT_CURRENCY_UNIT,
             &None,
             None,
             None,
@@ -265,7 +306,7 @@ async fn get_search_bill() {
 
     let res_term = service
         .search_bills(
-            &Currency::sat(),
+            &DEFAULT_CURRENCY_UNIT,
             &Some(String::from("hayek")),
             None,
             None,
@@ -282,7 +323,7 @@ async fn get_search_bill() {
     let to_ts = Date::new("2030-05-30").unwrap().to_timestamp();
     let res_fromto = service
         .search_bills(
-            &Currency::sat(),
+            &DEFAULT_CURRENCY_UNIT,
             &None,
             Some(from_ts),
             Some(to_ts),
@@ -297,7 +338,7 @@ async fn get_search_bill() {
 
     let res_role = service
         .search_bills(
-            &Currency::sat(),
+            &DEFAULT_CURRENCY_UNIT,
             &None,
             None,
             None,
@@ -312,7 +353,7 @@ async fn get_search_bill() {
 
     let res_part = service
         .search_bills(
-            &Currency::sat(),
+            &DEFAULT_CURRENCY_UNIT,
             &None,
             None,
             None,
@@ -327,7 +368,7 @@ async fn get_search_bill() {
 
     let res_parts = service
         .search_bills(
-            &Currency::sat(),
+            &DEFAULT_CURRENCY_UNIT,
             &None,
             None,
             None,
@@ -342,7 +383,7 @@ async fn get_search_bill() {
 
     let res_parts2 = service
         .search_bills(
-            &Currency::sat(),
+            &DEFAULT_CURRENCY_UNIT,
             &None,
             None,
             None,
@@ -357,7 +398,7 @@ async fn get_search_bill() {
 
     let res_comb = service
         .search_bills(
-            &Currency::sat(),
+            &DEFAULT_CURRENCY_UNIT,
             &Some(String::from("hayek")),
             Some(from_ts),
             Some(to_ts),
@@ -419,7 +460,10 @@ async fn issue_bill_baseline() {
             maturity_date: Date::new("2030-04-01").unwrap(),
             drawee: drawee.node_id,
             payee: payee.node_id,
-            sum: Sum::new_sat(100).expect("sat works"),
+            amount: Amount {
+                amount: 100,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
             country_of_payment: Country::AT,
             city_of_payment: City::new("Vienna").unwrap(),
             file_upload_ids: vec![get_uuid_v4()],
@@ -485,7 +529,10 @@ async fn issue_bill_baseline_anon() {
             maturity_date: Date::new("2030-04-01").unwrap(),
             drawee: drawee.node_id,
             payee: payee.node_id,
-            sum: Sum::new_sat(100).expect("sat works"),
+            amount: Amount {
+                amount: 100,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
             country_of_payment: Country::AT,
             city_of_payment: City::new("Vienna").unwrap(),
             file_upload_ids: vec![get_uuid_v4()],
@@ -527,7 +574,10 @@ async fn issue_bill_with_auto_accept_queues_both_blocks() {
             maturity_date: Date::new("2030-04-01").unwrap(),
             drawee: drawer.identity.node_id.clone(),
             payee: NodeId::new(BcrKeys::new().pub_key(), bitcoin::Network::Testnet),
-            sum: Sum::new_sat(100).unwrap(),
+            amount: Amount {
+                amount: 100,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
             country_of_payment: Country::AT,
             city_of_payment: City::new("Vienna").unwrap(),
             file_upload_ids: vec![],
@@ -563,7 +613,10 @@ async fn issue_bill_fails_for_anon_drawer() {
             maturity_date: Date::new("2030-04-01").unwrap(),
             drawee: drawee.node_id,
             payee: payee.node_id,
-            sum: Sum::new_sat(100).expect("sat works"),
+            amount: Amount {
+                amount: 100,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
             country_of_payment: Country::AT,
             city_of_payment: City::new("Vienna").unwrap(),
             file_upload_ids: vec![get_uuid_v4()],
@@ -603,7 +656,10 @@ async fn issue_bill_fails_for_self_drafted_blank() {
             maturity_date: Date::new("2030-04-01").unwrap(),
             drawee: drawee.node_id,
             payee: payee.node_id,
-            sum: Sum::new_sat(100).expect("sat works"),
+            amount: Amount {
+                amount: 100,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
             country_of_payment: Country::AT,
             city_of_payment: City::new("Vienna").unwrap(),
             file_upload_ids: vec![get_uuid_v4()],
@@ -673,7 +729,10 @@ async fn issue_bill_as_company() {
             maturity_date: Date::new("2030-04-01").unwrap(),
             drawee: drawee.node_id,
             payee: payee.node_id,
-            sum: Sum::new_sat(100).expect("sat works"),
+            amount: Amount {
+                amount: 100,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
             country_of_payment: Country::AT,
             city_of_payment: City::new("Vienna").unwrap(),
             file_upload_ids: vec![get_uuid_v4()],
@@ -1082,7 +1141,7 @@ async fn get_bills_req_to_pay() {
                             .into(),
                     ),
                     payment_data: BillPaymentBlockData {
-                        sum: bill.sum.clone(),
+                        sum: legacy_sat_sum_for_write(&bill.amount).unwrap(),
                         payment_address: valid_payment_address_testnet(),
                         payment_deadline: now + 2 * PAYMENT_DEADLINE_SECONDS,
                     },
@@ -5685,7 +5744,7 @@ async fn reject_payment() {
                 &BillRequestToPayBlockData {
                     requester: payee.clone().into(),
                     payment_data: BillPaymentBlockData {
-                        sum: bill.sum.clone(),
+                        sum: legacy_sat_sum_for_write(&bill.amount).unwrap(),
                         payment_address: valid_payment_address_testnet(),
                         payment_deadline: now + 2 * PAYMENT_DEADLINE_SECONDS,
                     },
@@ -5751,7 +5810,7 @@ async fn reject_payment_fails_for_anon() {
                 &BillRequestToPayBlockData {
                     requester: payee.clone().into(),
                     payment_data: BillPaymentBlockData {
-                        sum: bill.sum.clone(),
+                        sum: legacy_sat_sum_for_write(&bill.amount).unwrap(),
                         payment_address: valid_payment_address_testnet(),
                         payment_deadline: now + 2 * PAYMENT_DEADLINE_SECONDS,
                     },
@@ -6252,7 +6311,7 @@ async fn request_recourse_works_for_anon() {
                 &BillRequestToPayBlockData {
                     requester: bill.payee.clone().into(),
                     payment_data: BillPaymentBlockData {
-                        sum: bill.sum.clone(),
+                        sum: legacy_sat_sum_for_write(&bill.amount).unwrap(),
                         payment_address: valid_payment_address_testnet(),
                         payment_deadline: test_ts() - 1 + 2 * PAYMENT_DEADLINE_SECONDS,
                     },
@@ -6356,7 +6415,7 @@ async fn request_recourse_payment_baseline() {
                 &BillRequestToPayBlockData {
                     requester: bill.payee.clone().into(),
                     payment_data: BillPaymentBlockData {
-                        sum: bill.sum.clone(),
+                        sum: legacy_sat_sum_for_write(&bill.amount).unwrap(),
                         payment_address: valid_payment_address_testnet(),
                         payment_deadline: test_ts() - 1 + 2 * PAYMENT_DEADLINE_SECONDS,
                     },
@@ -6644,7 +6703,16 @@ fn check_req_for_expiration_baseline() {
             payee: BillParticipant::Ident(empty_bill_identified_participant()),
             payment_data: BillWaitingStatePaymentData {
                 time_of_request: Timestamp::new(1531593928).unwrap(),
-                sum: Sum::new_sat(10).expect("sat works"),
+                rated_amount: Amount {
+                    amount: 10,
+                    unit: DEFAULT_CURRENCY_UNIT,
+                }
+                .to_rate(sat_identity_rate())
+                .unwrap(),
+                settlement_amount: Amount {
+                    amount: 10,
+                    unit: DEFAULT_CURRENCY_UNIT,
+                },
                 address_to_pay: valid_payment_address_testnet(),
                 tx_id: None,
                 confirmations: 0,
@@ -7671,7 +7739,10 @@ async fn wrong_network_failures() {
                 maturity_date: Date::new("2030-04-01").unwrap(),
                 drawee: mainnet_node_id.clone(),
                 payee: node_id_test(),
-                sum: Sum::new_sat(100).expect("sat works"),
+                amount: Amount {
+                    amount: 100,
+                    unit: DEFAULT_CURRENCY_UNIT,
+                },
                 country_of_payment: Country::AT,
                 city_of_payment: City::new("Vienna").unwrap(),
                 file_upload_ids: vec![get_uuid_v4()],
@@ -7695,7 +7766,10 @@ async fn wrong_network_failures() {
                 maturity_date: Date::new("2030-04-01").unwrap(),
                 drawee: node_id_test(),
                 payee: mainnet_node_id.clone(),
-                sum: Sum::new_sat(100).expect("sat works"),
+                amount: Amount {
+                    amount: 100,
+                    unit: DEFAULT_CURRENCY_UNIT,
+                },
                 country_of_payment: Country::AT,
                 city_of_payment: City::new("Vienna").unwrap(),
                 file_upload_ids: vec![get_uuid_v4()],
@@ -7719,7 +7793,10 @@ async fn wrong_network_failures() {
                 maturity_date: Date::new("2030-04-01").unwrap(),
                 drawee: node_id_test(),
                 payee: node_id_test(),
-                sum: Sum::new_sat(100).expect("sat works"),
+                amount: Amount {
+                    amount: 100,
+                    unit: DEFAULT_CURRENCY_UNIT,
+                },
                 country_of_payment: Country::AT,
                 city_of_payment: City::new("Vienna").unwrap(),
                 file_upload_ids: vec![get_uuid_v4()],

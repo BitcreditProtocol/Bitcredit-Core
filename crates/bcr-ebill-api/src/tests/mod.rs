@@ -5,7 +5,9 @@ pub mod tests {
     use crate::service::transport_service::{self, chain_keys::ChainKeyServiceApi};
     use crate::{DevModeConfig, MintConfig, NostrConfig, NostrContactStoreApi, PaymentConfig};
     use async_trait::async_trait;
+    use bcr_common::core::amount::Amount;
     use bcr_common::core::{BillId, NodeId};
+    use bcr_common::ecash::DEFAULT_CURRENCY_UNIT;
     use bcr_ebill_core::protocol::Address;
     use bcr_ebill_core::protocol::BitcoinAddress;
     use bcr_ebill_core::protocol::BlockId;
@@ -992,7 +994,10 @@ pub mod tests {
             drawer: empty_bill_identified_participant(),
             payee: BillParticipant::Ident(empty_bill_identified_participant()),
             endorsee: None,
-            sum: Sum::new_sat(5000).expect("sat works"),
+            amount: Amount {
+                amount: 5000,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
             maturity_date: Date::new("2099-11-12").unwrap(),
             issue_date: Date::new("2099-08-12").unwrap(),
             city_of_payment: City::new("Vienna").unwrap(),

@@ -27,6 +27,7 @@ pub struct BillChainEvent {
     pub bill_keys: BcrKeys,
     new_blocks: bool,
     sender_node_id: NodeId,
+    legacy_issue_sum: Sum,
 }
 
 impl BillChainEvent {
@@ -48,6 +49,7 @@ impl BillChainEvent {
                         .to_string(),
                 )
             })?;
+        let legacy_issue_sum = chain.get_first_version_bill(bill_keys)?.sum;
         Ok(Self {
             bill: bill.clone(),
             chain: chain.clone(),
@@ -55,6 +57,7 @@ impl BillChainEvent {
             bill_keys: bill_keys.clone(),
             new_blocks,
             sender_node_id: sender_node_id.to_owned(),
+            legacy_issue_sum,
         })
     }
 
@@ -145,7 +148,7 @@ impl BillChainEvent {
                                 event_type: e,
                                 bill_id: self.bill.id.to_owned(),
                                 action_type: override_action,
-                                sum: Some(self.bill.sum.clone()),
+                                sum: Some(self.legacy_issue_sum.clone()),
                                 sender_node_id: Some(sender_node_id.clone()),
                                 sender_name: sender_name.clone(),
                             },

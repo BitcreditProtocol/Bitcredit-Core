@@ -1,3 +1,4 @@
+use crate::ffi::data::money::parse_bill_currency;
 use crate::ffi::{
     api::bill::get_signer_public_data_and_keys,
     data::{
@@ -11,10 +12,11 @@ use crate::ffi::{
 };
 use bcr_common::core::BillId;
 use bcr_ebill_api::service::{Error, file_upload_service::detect_content_type_for_bytes};
+use bcr_ebill_core::protocol::money::{Amount, as_sat, validate_bill_amount};
 use bcr_ebill_core::{
     application::GeneralSearchFilterItemType,
     protocol::{
-        BitcoinAddress, Currency, ProtocolValidationError, Sum, constants::VALID_CURRENCIES,
+        BitcoinAddress, ProtocolValidationError, constants::VALID_CURRENCIES,
         crypto::BIP39_WORD_COUNT,
     },
 };
@@ -47,7 +49,7 @@ pub async fn currencies() -> Result<CurrenciesResponse, EbillFfiError> {
         currencies: VALID_CURRENCIES
             .iter()
             .map(|vc| CurrencyResponse {
-                code: vc.to_string(),
+                code: vc.to_ascii_lowercase(),
             })
             .collect(),
     })
@@ -81,11 +83,7 @@ pub async fn temp_file(file_upload_id: &str) -> Result<BinaryFileResponse, Ebill
 #[frb]
 pub async fn overview(currency: &str) -> Result<OverviewResponse, EbillFfiError> {
     let ctx = get_active_ctx().await?;
-    let Ok(currency) = Currency::validated(currency) else {
-        return Err(Error::Validation(ProtocolValidationError::InvalidCurrency.into()).into());
-    };
-
-    let parsed_currency = Currency::sat();
+    let parsed_currency = parse_bill_currency(&currency)?;
     let (caller_public_data, caller_keys) = get_signer_public_data_and_keys(ctx.clone()).await?;
     let result = ctx
         .bill_service
@@ -93,16 +91,16 @@ pub async fn overview(currency: &str) -> Result<OverviewResponse, EbillFfiError>
         .await?;
 
     Ok(OverviewResponse {
-        currency,
+        currency: parsed_currency.to_string(),
         balances: OverviewBalanceResponse {
             payee: BalanceResponse {
-                sum: result.payee.sum.as_sat_string(),
+                amount: result.payee.amount.into(),
             },
             payer: BalanceResponse {
-                sum: result.payer.sum.as_sat_string(),
+                amount: result.payer.amount.into(),
             },
             contingent: BalanceResponse {
-                sum: result.contingent.sum.as_sat_string(),
+                amount: result.contingent.amount.into(),
             },
         },
     })
@@ -121,11 +119,12 @@ pub async fn search(
         .map(GeneralSearchFilterItemType::from)
         .collect();
     let (caller_public_data, caller_keys) = get_signer_public_data_and_keys(ctx.clone()).await?;
+    let currency = parse_bill_currency(&search_filter.filter.currency)?;
     let result = ctx
         .search_service
         .search(
             &search_filter.filter.search_term,
-            &Currency::sat(),
+            &currency,
             &filters,
             &caller_public_data,
             &caller_keys,
@@ -140,11 +139,13 @@ pub async fn link_to_pay(pl: BtcAddressAndSumPayload) -> Result<LinkToPayRespons
     let ctx = get_active_ctx().await?;
     let parsed_addr = BitcoinAddress::from_str(&pl.address)
         .map_err(|_| ProtocolValidationError::InvalidBitcoinAddress)?;
-    let parsed_sum = Sum::new_sat_from_str(&pl.sum)?;
+    let settlement_amount: Amount = pl.settlement_amount.try_into()?;
+    let settlement_sats = as_sat(&settlement_amount)?;
+    validate_bill_amount(&settlement_amount)?;
     let parsed_bill_id = BillId::from_str(&pl.bill_id).map_err(ProtocolValidationError::from)?;
     let result = ctx
         .bill_service
-        .link_to_pay(&parsed_addr, &parsed_sum, &parsed_bill_id);
+        .link_to_pay(&parsed_addr, settlement_sats, &parsed_bill_id);
     Ok(LinkToPayResponse {
         link_to_pay: result,
     })

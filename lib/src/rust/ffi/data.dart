@@ -8,6 +8,7 @@ import 'data/bill.dart';
 import 'data/company.dart';
 import 'data/contact.dart';
 import 'data/identity.dart';
+import 'data/money.dart';
 import 'data/notification.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
@@ -19,19 +20,19 @@ part 'data.freezed.dart';
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `parse_deadline_string`
 
 class BalanceResponse {
-  final String sum;
+  final AmountFfi amount;
 
-  const BalanceResponse({required this.sum});
+  const BalanceResponse({required this.amount});
 
   @override
-  int get hashCode => sum.hashCode;
+  int get hashCode => amount.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BalanceResponse &&
           runtimeType == other.runtimeType &&
-          sum == other.sum;
+          amount == other.amount;
 }
 
 class Base64FileResponse {
@@ -85,16 +86,17 @@ class BinaryFileResponse {
 class BtcAddressAndSumPayload {
   final String billId;
   final String address;
-  final String sum;
+  final AmountFfi settlementAmount;
 
   const BtcAddressAndSumPayload({
     required this.billId,
     required this.address,
-    required this.sum,
+    required this.settlementAmount,
   });
 
   @override
-  int get hashCode => billId.hashCode ^ address.hashCode ^ sum.hashCode;
+  int get hashCode =>
+      billId.hashCode ^ address.hashCode ^ settlementAmount.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -103,7 +105,7 @@ class BtcAddressAndSumPayload {
           runtimeType == other.runtimeType &&
           billId == other.billId &&
           address == other.address &&
-          sum == other.sum;
+          settlementAmount == other.settlementAmount;
 }
 
 class BtcAddressPayload {

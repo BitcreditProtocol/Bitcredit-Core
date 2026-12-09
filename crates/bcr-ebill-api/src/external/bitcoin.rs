@@ -8,7 +8,7 @@ use bcr_ebill_core::{
         bill::{InMempoolData, PaidData, PaymentState, SweepEstimate, SweepOption, SweepResult},
     },
     protocol::{
-        BitcoinAddress, Sum, Timestamp,
+        BitcoinAddress, Timestamp,
         crypto::btc::{BtcDescriptor, parse_private_descriptor},
     },
 };
@@ -79,7 +79,12 @@ pub trait BitcoinClientApi: ServiceTraitBounds {
     ) -> Result<PaymentState>;
 
     /// Generates a payment link
-    fn generate_link_to_pay(&self, address: &BitcoinAddress, sum: &Sum, message: &str) -> String;
+    fn generate_link_to_pay(
+        &self,
+        address: &BitcoinAddress,
+        settlement_sats: u64,
+        message: &str,
+    ) -> String;
 
     /// Generates a link to check the address on the configured mempool browser
     fn get_mempool_link_for_address(&self, address: &BitcoinAddress) -> String;
@@ -376,8 +381,14 @@ impl BitcoinClientApi for BitcoinClient {
         )
     }
 
-    fn generate_link_to_pay(&self, address: &BitcoinAddress, sum: &Sum, message: &str) -> String {
-        let btc_sum = sum.as_btc_string();
+    fn generate_link_to_pay(
+        &self,
+        address: &BitcoinAddress,
+        settlement_sats: u64,
+        message: &str,
+    ) -> String {
+        let btc_sum =
+            Amount::from_sat(settlement_sats).to_string_in(bitcoin::Denomination::Bitcoin);
         let link = format!(
             "bitcoin:{}?amount={btc_sum}&message={message}",
             address.assume_checked_ref()

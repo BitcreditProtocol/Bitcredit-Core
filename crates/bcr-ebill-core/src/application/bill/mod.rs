@@ -2,9 +2,9 @@ use super::{
     contact::{LightBillIdentParticipant, LightBillParticipant},
     notification::Notification,
 };
+use crate::protocol::money::{Amount, RatedAmount};
 use crate::protocol::{
-    BitcoinAddress, City, Country, Date, File, PostalAddress, ProtocolError, Sha256Hash, Sum,
-    Timestamp,
+    BitcoinAddress, City, Country, Date, File, PostalAddress, ProtocolError, Sha256Hash, Timestamp,
     blockchain::{
         Block,
         bill::{
@@ -94,7 +94,8 @@ pub enum BillCallerPayment {
 #[derive(Debug, Clone)]
 pub struct BillCallerPaymentState {
     pub time_of_request: Timestamp,
-    pub sum: Sum,
+    pub rated_amount: RatedAmount,
+    pub settlement_amount: Amount,
     pub address_to_pay: BitcoinAddress,
     pub status: PaymentStatus,
     pub payment_deadline: Timestamp,
@@ -129,7 +130,7 @@ pub struct BitcreditBillResult {
 }
 
 /* Marked for deprecation */
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum BillCurrentWaitingState {
     Sell(BillWaitingForSellState),
     Payment(BillWaitingForPaymentState),
@@ -137,7 +138,7 @@ pub enum BillCurrentWaitingState {
 }
 
 /* Marked for deprecation */
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BillWaitingForSellState {
     pub buyer: BillParticipant,
     pub seller: BillParticipant,
@@ -145,7 +146,7 @@ pub struct BillWaitingForSellState {
 }
 
 /* Marked for deprecation */
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BillWaitingForPaymentState {
     pub payer: BillIdentParticipant,
     pub payee: BillParticipant,
@@ -153,7 +154,7 @@ pub struct BillWaitingForPaymentState {
 }
 
 /* Marked for deprecation */
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BillWaitingForRecourseState {
     pub recourser: BillParticipant,
     pub recoursee: BillIdentParticipant,
@@ -161,10 +162,11 @@ pub struct BillWaitingForRecourseState {
 }
 
 /* Marked for deprecation */
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BillWaitingStatePaymentData {
     pub time_of_request: Timestamp,
-    pub sum: Sum,
+    pub rated_amount: RatedAmount,
+    pub settlement_amount: Amount,
     pub address_to_pay: BitcoinAddress,
     pub tx_id: Option<String>,
     pub in_mempool: bool,
@@ -276,7 +278,7 @@ pub struct BillData {
     pub city_of_issuing: City,
     pub country_of_payment: Country,
     pub city_of_payment: City,
-    pub sum: Sum,
+    pub amount: Amount,
     pub files: Vec<File>,
     pub active_notification: Option<Notification>,
 }
@@ -444,7 +446,7 @@ pub struct LightBitcreditBillResult {
     pub payee: LightBillParticipant,
     pub endorsee: Option<LightBillParticipant>,
     pub active_notification: Option<Notification>,
-    pub sum: Sum,
+    pub amount: Amount,
     pub issue_date: Date,
     pub time_of_drawing: Timestamp,
     pub time_of_maturity: Timestamp,
@@ -460,7 +462,7 @@ impl From<BitcreditBillResult> for LightBitcreditBillResult {
             payee: value.participants.payee.into(),
             endorsee: value.participants.endorsee.map(|v| v.into()),
             active_notification: value.data.active_notification,
-            sum: value.data.sum,
+            amount: value.data.amount,
             issue_date: value.data.issue_date,
             time_of_drawing: value.data.time_of_drawing,
             time_of_maturity: value.data.time_of_maturity,
@@ -478,7 +480,7 @@ pub struct BillsBalanceOverview {
 
 #[derive(Debug, Clone)]
 pub struct BillsBalance {
-    pub sum: Sum,
+    pub amount: Amount,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -572,7 +574,8 @@ pub struct PastPaymentDataSell {
     pub time_of_request: Timestamp,
     pub buyer: BillParticipant,
     pub seller: BillParticipant,
-    pub sum: Sum,
+    pub rated_amount: RatedAmount,
+    pub settlement_amount: Amount,
     pub address_to_pay: BitcoinAddress,
     pub private_descriptor_to_spend: Option<BtcDescriptor>,
     pub status: PaymentStatus,
@@ -584,7 +587,8 @@ pub struct PastPaymentDataPayment {
     pub time_of_request: Timestamp,
     pub payer: BillIdentParticipant,
     pub payee: BillParticipant,
-    pub sum: Sum,
+    pub rated_amount: RatedAmount,
+    pub settlement_amount: Amount,
     pub address_to_pay: BitcoinAddress,
     pub private_descriptor_to_spend: Option<BtcDescriptor>,
     pub status: PaymentStatus,
@@ -596,7 +600,8 @@ pub struct PastPaymentDataRecourse {
     pub time_of_request: Timestamp,
     pub recourser: BillParticipant,
     pub recoursee: BillIdentParticipant,
-    pub sum: Sum,
+    pub rated_amount: RatedAmount,
+    pub settlement_amount: Amount,
     pub address_to_pay: BitcoinAddress,
     pub private_descriptor_to_spend: Option<BtcDescriptor>,
     pub status: PaymentStatus,

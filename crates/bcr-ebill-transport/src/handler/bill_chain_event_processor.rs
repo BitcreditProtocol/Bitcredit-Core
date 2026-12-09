@@ -1107,6 +1107,7 @@ mod tests {
         BillAnonParticipantBlockData, BillMintBlockData, BillPaymentBlockData,
     };
     use bcr_ebill_core::protocol::constants::PAYMENT_DEADLINE_SECONDS;
+    use bcr_ebill_core::protocol::money::legacy_sat_sum_for_write;
     use bcr_ebill_core::protocol::{
         File, Name, Sha256Hash, Timestamp,
         blockchain::bill::{
@@ -4241,7 +4242,7 @@ mod tests {
         let bill_id = BillId::new(bill_keys.pub_key(), network);
         let bill = get_test_bitcredit_bill(&bill_id, &payer, &payee, None, None);
         let maturity = bill.maturity_date.to_timestamp().start_of_day();
-        let sum = bill.sum.clone();
+        let sum = legacy_sat_sum_for_write(&bill.amount).unwrap();
         let mut local = get_genesis_chain(Some(bill));
         let accept_ts = local.get_latest_block().timestamp + 1000;
         let accept = BillBlock::create_block_for_accept(

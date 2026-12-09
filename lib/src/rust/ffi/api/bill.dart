@@ -8,6 +8,7 @@ import '../data.dart';
 import '../data/bill.dart';
 import '../data/contact.dart';
 import '../data/mint.dart';
+import '../data/money.dart';
 import '../data/notification.dart';
 import '../error.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';

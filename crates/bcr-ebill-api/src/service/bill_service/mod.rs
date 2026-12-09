@@ -9,11 +9,9 @@ use bcr_ebill_core::application::bill::{
 use bcr_ebill_core::application::identity::{Identity, IdentityWithAll};
 use bcr_ebill_core::application::nostr::PropagationBlockInfo;
 use bcr_ebill_core::protocol::BitcoinAddress;
-use bcr_ebill_core::protocol::Currency;
 use bcr_ebill_core::protocol::File;
 use bcr_ebill_core::protocol::SecretKey;
 use bcr_ebill_core::protocol::Sha256Hash;
-use bcr_ebill_core::protocol::Sum;
 use bcr_ebill_core::protocol::Timestamp;
 use bcr_ebill_core::protocol::blockchain::bill::chain::BillBlockPlaintextWrapper;
 use bcr_ebill_core::protocol::blockchain::bill::participant::BillParticipant;
@@ -23,6 +21,7 @@ use bcr_ebill_core::protocol::blockchain::bill::{
 };
 use bcr_ebill_core::protocol::crypto::BcrKeys;
 use bcr_ebill_core::protocol::mint::MintRequestState;
+use bcr_ebill_core::protocol::money::CurrencyUnit;
 use bcr_ebill_persistence::traits::propagation::PropagationStatus;
 
 use uuid::Uuid;
@@ -56,7 +55,7 @@ pub trait BillServiceApi: ServiceTraitBounds {
     /// Get bill balances
     async fn get_bill_balances(
         &self,
-        currency: &Currency,
+        currency: &CurrencyUnit,
         caller_public_data: &BillParticipant,
         caller_keys: &BcrKeys,
     ) -> Result<BillsBalanceOverview>;
@@ -64,7 +63,7 @@ pub trait BillServiceApi: ServiceTraitBounds {
     /// Search for bills
     async fn search_bills(
         &self,
-        currency: &Currency,
+        currency: &CurrencyUnit,
         search_term: &Option<String>,
         date_range_from: Option<Timestamp>,
         date_range_to: Option<Timestamp>,
@@ -277,7 +276,12 @@ pub trait BillServiceApi: ServiceTraitBounds {
 
     fn mempool_link(&self, address: &BitcoinAddress) -> String;
 
-    fn link_to_pay(&self, address: &BitcoinAddress, sum: &Sum, bill_id: &BillId) -> String;
+    fn link_to_pay(
+        &self,
+        address: &BitcoinAddress,
+        settlement_sats: u64,
+        bill_id: &BillId,
+    ) -> String;
 
     async fn check_and_estimate_btc_sweep(
         &self,
