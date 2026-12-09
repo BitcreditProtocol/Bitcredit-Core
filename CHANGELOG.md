@@ -1,6 +1,18 @@
 # 0.6.3
 
-* TBD
+* Adds serialization infrastructure for the new versioned Block Data
+  * Add a prefix `const ENVELOPE_PREFIX: &[u8] = &[0, 0, 0, 0, 0xff];`, which can't happen in the current legacy model, which identifies the new, versioned model
+  * Add 1 byte for the envelope version
+  * Add 2 bytes for the payload version
+* Add a shared payload codec for Blocks (identity/company/bill) that enables us to develop the versioned data model in a backwards compatible way
+    * e.g. Issue van be V2, but Accept stays V1
+    * The codec detects IssueV1 and migrates it to V2, so the current internal `IssueBlockData` can be used across the application
+    * Provide a macro to conveniently register payload types for a chain
+    * e.g. when adding an IssueV2, we can
+        * register `custom BillIssueBlockData => BillOpCode::Issue`
+        * Freeze the legacy wire representation as `BillIssueBlockDataV1`
+        * Implement the `BlockPayloadCodec` for `BillIssueBlockData`, supporting versions [1, 2] and using `BillIssueBlockDataV2`
+        * Then we can decode the legacy and current models and upcast the old ones to the same `BillIssueBlockData`
 
 # 0.6.2
 

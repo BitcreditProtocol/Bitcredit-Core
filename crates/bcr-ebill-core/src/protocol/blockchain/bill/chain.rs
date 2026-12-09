@@ -1,5 +1,6 @@
 use super::super::Result;
 use super::SellPaymentInfo;
+use super::block::require_supported_payload_version;
 use super::block::{
     BillAcceptBlockData, BillBlock, BillEndorseBlockData, BillIdentParticipantBlockData,
     BillIssueBlockData, BillMintBlockData, BillOfferToSellBlockData, BillParticipantBlockData,
@@ -9,14 +10,14 @@ use super::block::{
 use super::{BillOpCode, RecourseWaitingForPayment};
 use super::{OfferToSellWaitingForPayment, RecoursePaymentInfo};
 use crate::protocol::Timestamp;
-use crate::protocol::blockchain::BlockchainType;
+use crate::protocol::blockchain::BlockPayloadCodec;
 use crate::protocol::blockchain::bill::block::BillRejectToBuyBlockData;
 use crate::protocol::blockchain::bill::participant::{
     BillParticipant, BillSignatory, PastEndorsee, SignedBy,
 };
 use crate::protocol::blockchain::bill::{BillHistory, BillHistoryBlock, PaymentStatus};
-use crate::protocol::blockchain::block_data::require_v1_block_data;
-use crate::protocol::blockchain::{Block, Blockchain, Error, borsh_to_json_value};
+use crate::protocol::blockchain::payload::{decode_payload, payload_to_json_value};
+use crate::protocol::blockchain::{Block, Blockchain, Error};
 use crate::protocol::crypto::BcrKeys;
 use crate::protocol::crypto::btc::{
     BtcDescriptor, calculate_tweak_hash_for_payment_request, get_combined_private_descriptor,
@@ -44,24 +45,29 @@ pub struct BillBlockPlaintextWrapper {
 
 impl BillBlockPlaintextWrapper {
     fn require_supported_payload(&self) -> Result<()> {
-        require_v1_block_data(BlockchainType::Bill, self.block.data())
+        require_supported_payload_version(self.block.op_code(), self.block.payload_version()?)
+    }
+
+    /// Decodes the original plaintext using the schema declared by its associated signed block
+    pub fn decode_payload<T: BlockPayloadCodec<OpCode = BillOpCode>>(&self) -> Result<T> {
+        decode_payload::<T>(
+            self.block.op_code(),
+            self.block.payload_version()?,
+            &self.plaintext_data_bytes,
+        )
     }
 
     pub fn get_bill_data(&self) -> Result<BillIssueBlockData> {
-        self.require_supported_payload()?;
-        if matches!(self.block.op_code(), BillOpCode::Issue) {
-            let issue_data: BillIssueBlockData = borsh::from_slice(&self.plaintext_data_bytes)?;
-            Ok(issue_data)
-        } else {
-            Err(Error::BlockInvalid)
+        if !matches!(self.block.op_code(), BillOpCode::Issue) {
+            return Err(Error::BlockInvalid);
         }
+        self.decode_payload()
     }
 
     pub fn get_holder(&self) -> Result<Option<HolderFromBlock>> {
-        self.require_supported_payload()?;
         match self.block.op_code() {
             BillOpCode::Issue => {
-                let bill: BillIssueBlockData = borsh::from_slice(&self.plaintext_data_bytes)?;
+                let bill: BillIssueBlockData = self.decode_payload()?;
                 Ok(Some(HolderFromBlock {
                     holder: bill.payee,
                     signer: BillParticipantBlockData::Ident(bill.drawer),
@@ -69,7 +75,7 @@ impl BillBlockPlaintextWrapper {
                 }))
             }
             BillOpCode::Endorse => {
-                let block: BillEndorseBlockData = borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block: BillEndorseBlockData = self.decode_payload()?;
                 Ok(Some(HolderFromBlock {
                     holder: block.endorsee,
                     signer: block.endorser,
@@ -77,7 +83,7 @@ impl BillBlockPlaintextWrapper {
                 }))
             }
             BillOpCode::Mint => {
-                let block: BillMintBlockData = borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block: BillMintBlockData = self.decode_payload()?;
                 Ok(Some(HolderFromBlock {
                     holder: block.endorsee,
                     signer: block.endorser,
@@ -85,7 +91,7 @@ impl BillBlockPlaintextWrapper {
                 }))
             }
             BillOpCode::Sell => {
-                let block: BillSellBlockData = borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block: BillSellBlockData = self.decode_payload()?;
                 Ok(Some(HolderFromBlock {
                     holder: block.buyer,
                     signer: block.seller,
@@ -93,22 +99,24 @@ impl BillBlockPlaintextWrapper {
                 }))
             }
             BillOpCode::Recourse => {
-                let block: BillRecourseBlockData = borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block: BillRecourseBlockData = self.decode_payload()?;
                 Ok(Some(HolderFromBlock {
                     holder: BillParticipantBlockData::Ident(block.recoursee),
                     signer: block.recourser,
                     signatory: block.signatory,
                 }))
             }
-            _ => Ok(None),
+            _ => {
+                self.require_supported_payload()?;
+                Ok(None)
+            }
         }
     }
 
     pub fn get_history(&self) -> Result<BillHistoryBlock> {
-        self.require_supported_payload()?;
         Ok(match self.block.op_code() {
             BillOpCode::Issue => {
-                let block_data: BillIssueBlockData = borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillIssueBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -122,8 +130,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::Endorse => {
-                let block_data: BillEndorseBlockData =
-                    borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillEndorseBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     Some(block_data.endorsee.into()),
@@ -134,7 +141,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::Mint => {
-                let block_data: BillMintBlockData = borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillMintBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     Some(block_data.endorsee.into()),
@@ -145,8 +152,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::RequestToAccept => {
-                let block_data: BillRequestToAcceptBlockData =
-                    borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillRequestToAcceptBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -157,8 +163,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::Accept => {
-                let block_data: BillAcceptBlockData =
-                    borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillAcceptBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -172,8 +177,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::RequestToPay => {
-                let block_data: BillRequestToPayBlockData =
-                    borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillRequestToPayBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -184,8 +188,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::OfferToSell => {
-                let block_data: BillOfferToSellBlockData =
-                    borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillOfferToSellBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     Some(block_data.buyer.into()),
@@ -196,7 +199,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::Sell => {
-                let block_data: BillSellBlockData = borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillSellBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     Some(block_data.buyer.into()),
@@ -207,8 +210,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::RejectToAccept => {
-                let block_data: BillRejectBlockData =
-                    borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillRejectBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -222,8 +224,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::RejectToPay => {
-                let block_data: BillRejectBlockData =
-                    borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillRejectBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -237,8 +238,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::RejectToPayRecourse => {
-                let block_data: BillRejectBlockData =
-                    borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillRejectBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -252,8 +252,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::RejectToBuy => {
-                let block_data: BillRejectToBuyBlockData =
-                    borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillRejectToBuyBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -264,8 +263,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::RequestRecourse => {
-                let block_data: BillRequestRecourseBlockData =
-                    borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillRequestRecourseBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     Some(BillParticipantBlockData::Ident(block_data.recoursee).into()),
@@ -276,8 +274,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::Recourse => {
-                let block_data: BillRecourseBlockData =
-                    borsh::from_slice(&self.plaintext_data_bytes)?;
+                let block_data: BillRecourseBlockData = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     Some(BillParticipantBlockData::Ident(block_data.recoursee).into()),
@@ -292,52 +289,81 @@ impl BillBlockPlaintextWrapper {
 
     /// This is only used for dev mode
     pub fn to_json_text(&self) -> Result<String> {
-        self.require_supported_payload()?;
+        let version = self.block.payload_version()?;
+        let op_code = self.block.op_code();
         let mut serialized =
             serde_json::to_value(&self.block).map_err(|e| Error::JSON(e.to_string()))?;
         let block_data: serde_json::Value = match self.block.op_code() {
-            BillOpCode::Issue => {
-                borsh_to_json_value::<BillIssueBlockData>(&self.plaintext_data_bytes)?
-            }
-            BillOpCode::Accept => {
-                borsh_to_json_value::<BillAcceptBlockData>(&self.plaintext_data_bytes)?
-            }
-            BillOpCode::Endorse => {
-                borsh_to_json_value::<BillEndorseBlockData>(&self.plaintext_data_bytes)?
-            }
-            BillOpCode::RequestToAccept => {
-                borsh_to_json_value::<BillRequestToAcceptBlockData>(&self.plaintext_data_bytes)?
-            }
-            BillOpCode::RequestToPay => {
-                borsh_to_json_value::<BillRequestToPayBlockData>(&self.plaintext_data_bytes)?
-            }
-            BillOpCode::OfferToSell => {
-                borsh_to_json_value::<BillOfferToSellBlockData>(&self.plaintext_data_bytes)?
-            }
-            BillOpCode::Sell => {
-                borsh_to_json_value::<BillSellBlockData>(&self.plaintext_data_bytes)?
-            }
-            BillOpCode::Mint => {
-                borsh_to_json_value::<BillMintBlockData>(&self.plaintext_data_bytes)?
-            }
-            BillOpCode::RejectToAccept => {
-                borsh_to_json_value::<BillRejectBlockData>(&self.plaintext_data_bytes)?
-            }
-            BillOpCode::RejectToPay => {
-                borsh_to_json_value::<BillRejectBlockData>(&self.plaintext_data_bytes)?
-            }
-            BillOpCode::RejectToBuy => {
-                borsh_to_json_value::<BillRejectToBuyBlockData>(&self.plaintext_data_bytes)?
-            }
-            BillOpCode::RejectToPayRecourse => {
-                borsh_to_json_value::<BillRejectBlockData>(&self.plaintext_data_bytes)?
-            }
-            BillOpCode::RequestRecourse => {
-                borsh_to_json_value::<BillRequestRecourseBlockData>(&self.plaintext_data_bytes)?
-            }
-            BillOpCode::Recourse => {
-                borsh_to_json_value::<BillRecourseBlockData>(&self.plaintext_data_bytes)?
-            }
+            BillOpCode::Issue => payload_to_json_value::<BillIssueBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            BillOpCode::Accept => payload_to_json_value::<BillAcceptBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            BillOpCode::Endorse => payload_to_json_value::<BillEndorseBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            BillOpCode::RequestToAccept => payload_to_json_value::<BillRequestToAcceptBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            BillOpCode::RequestToPay => payload_to_json_value::<BillRequestToPayBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            BillOpCode::OfferToSell => payload_to_json_value::<BillOfferToSellBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            BillOpCode::Sell => payload_to_json_value::<BillSellBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            BillOpCode::Mint => payload_to_json_value::<BillMintBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            BillOpCode::RejectToAccept => payload_to_json_value::<BillRejectBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            BillOpCode::RejectToPay => payload_to_json_value::<BillRejectBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            BillOpCode::RejectToBuy => payload_to_json_value::<BillRejectToBuyBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            BillOpCode::RejectToPayRecourse => payload_to_json_value::<BillRejectBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            BillOpCode::RequestRecourse => payload_to_json_value::<BillRequestRecourseBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
+            BillOpCode::Recourse => payload_to_json_value::<BillRecourseBlockData>(
+                op_code,
+                version,
+                &self.plaintext_data_bytes,
+            )?,
         };
 
         if let Some(obj) = serialized.as_object_mut() {
@@ -381,10 +407,9 @@ pub fn get_bill_parties_from_chain_with_plaintext(
             .ok_or(Error::BlockInvalid)?;
         Some((
             block_id,
-            borsh::from_slice::<BillEndorseBlockData>(
-                &endorse_plaintext_wrapper.plaintext_data_bytes,
-            )?
-            .endorsee,
+            endorse_plaintext_wrapper
+                .decode_payload::<BillEndorseBlockData>()?
+                .endorsee,
         ))
     } else {
         None
@@ -399,7 +424,8 @@ pub fn get_bill_parties_from_chain_with_plaintext(
             .ok_or(Error::BlockInvalid)?;
         Some((
             block_id,
-            borsh::from_slice::<BillMintBlockData>(&mint_plaintext_wrapper.plaintext_data_bytes)?
+            mint_plaintext_wrapper
+                .decode_payload::<BillMintBlockData>()?
                 .endorsee,
         ))
     } else {
@@ -415,7 +441,8 @@ pub fn get_bill_parties_from_chain_with_plaintext(
             .ok_or(Error::BlockInvalid)?;
         Some((
             block_id,
-            borsh::from_slice::<BillSellBlockData>(&sell_plaintext_wrapper.plaintext_data_bytes)?
+            sell_plaintext_wrapper
+                .decode_payload::<BillSellBlockData>()?
                 .buyer,
         ))
     } else {
@@ -432,10 +459,9 @@ pub fn get_bill_parties_from_chain_with_plaintext(
         Some((
             block_id,
             BillParticipantBlockData::Ident(
-                borsh::from_slice::<BillRecourseBlockData>(
-                    &recourse_plaintext_wrapper.plaintext_data_bytes,
-                )?
-                .recoursee,
+                recourse_plaintext_wrapper
+                    .decode_payload::<BillRecourseBlockData>()?
+                    .recoursee,
             ),
         ))
     } else {

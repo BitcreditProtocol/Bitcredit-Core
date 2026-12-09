@@ -3,6 +3,7 @@
 
 use super::Error;
 use super::bill::BillBlock;
+use super::bill::block::{BillAcceptBlockData, BillIssueBlockData};
 use super::bill::block::{
     BillMintBlockData, BillOfferToSellBlockData, BillRecourseReasonBlockData,
     BillRequestRecourseBlockData, BillRequestToPayBlockData, ContactType,
@@ -25,6 +26,7 @@ use super::identity::{
 };
 use super::{Block, Blockchain, BlockchainType};
 use crate::protocol::SchnorrSignature;
+use crate::protocol::blockchain::block_data::decrypt_block_data;
 use crate::protocol::crypto::BcrKeys;
 use crate::protocol::{EditOptionalFieldMode, SecretKey, Sha256Hash};
 use borsh::{BorshDeserialize, BorshSerialize, from_slice, to_vec};
@@ -619,4 +621,219 @@ fn versioned_identity_block_extends_legacy_chain() {
             ));
         }
     }
+}
+
+fn check_new_legacy_block<B: Block>(
+    chain: BlockchainType,
+    block: &B,
+    expected_plaintext: &[u8],
+    keys: &BcrKeys,
+) {
+    let (version, encrypted) = decode_block_data(chain, block.data()).unwrap();
+    assert_eq!(version, 1);
+    // Check that the constructor still produced the legacy envelope, not just a framed V1 payload
+    let legacy = encode_block_data(chain, BlockDataEncoding::Legacy, encrypted).unwrap();
+    assert_eq!(legacy.as_slice(), block.data());
+    let (version, plaintext) =
+        decrypt_block_data(chain, block.data(), &keys.get_private_key()).unwrap();
+    assert_eq!(version, 1);
+    assert_eq!(plaintext.as_slice(), expected_plaintext,);
+    assert_eq!(
+        block.plaintext_hash(),
+        &Sha256Hash::from_bytes(expected_plaintext),
+    );
+    assert!(block.validate_hash());
+    assert!(block.verify());
+    assert!(block.validate_plaintext_hash(&keys.get_private_key()));
+}
+
+#[test]
+fn bill_constructors_preserve_legacy_wire_format() {
+    let original: Vec<BillBlockPlaintextWrapper> = read_borsh("bill.borsh");
+    let keys = fixture_keys(3);
+    let alice = fixture_keys(1);
+    let bob = fixture_keys(2);
+    let issue_data: BillIssueBlockData = original[0].block.get_decrypted_block(&keys).unwrap();
+    let issue = BillBlock::create_block_for_issue(
+        original[0].block.bill_id.clone(),
+        original[0].block.previous_hash.clone(),
+        &issue_data,
+        &alice,
+        None,
+        &keys,
+        original[0].block.timestamp,
+    )
+    .unwrap();
+    check_new_legacy_block(
+        BlockchainType::Bill,
+        &issue,
+        &original[0].plaintext_data_bytes,
+        &keys,
+    );
+    let decoded_issue: BillIssueBlockData = issue.get_decrypted_block(&keys).unwrap();
+    assert_eq!(decoded_issue, issue_data);
+    let accept_data: BillAcceptBlockData = original[1].block.get_decrypted_block(&keys).unwrap();
+    let accept = BillBlock::create_block_for_accept(
+        issue.bill_id.clone(),
+        &issue,
+        &accept_data,
+        &bob,
+        None,
+        &keys,
+        original[1].block.timestamp,
+    )
+    .unwrap();
+    check_new_legacy_block(
+        BlockchainType::Bill,
+        &accept,
+        &original[1].plaintext_data_bytes,
+        &keys,
+    );
+    assert!(accept.validate_with_previous(&issue));
+    let decoded_accept: BillAcceptBlockData = accept.get_decrypted_block(&keys).unwrap();
+    assert_eq!(decoded_accept, accept_data);
+    let (_, action) = accept.verify_and_get_signer(&keys).unwrap();
+    assert_eq!(action.unwrap().op_code(), BillOpCode::Accept,);
+}
+
+#[test]
+fn company_constructors_preserve_legacy_wire_format() {
+    let original: Vec<CompanyBlockPlaintextWrapper> = read_borsh("company.borsh");
+    let keys = fixture_keys(4);
+    let alice = fixture_keys(1);
+    let CompanyBlockPayload::Create(create_data) = original[0].block.get_block_data(&keys).unwrap()
+    else {
+        panic!("Expected Create payload");
+    };
+    let create = CompanyBlock::create_block_for_create(
+        original[0].block.company_id.clone(),
+        original[0].block.previous_hash.clone(),
+        &create_data,
+        &alice,
+        &keys,
+        original[0].block.timestamp,
+    )
+    .unwrap();
+    check_new_legacy_block(
+        BlockchainType::Company,
+        &create,
+        &original[0].plaintext_data_bytes,
+        &keys,
+    );
+    let CompanyBlockPayload::Update(update_data) = original[1].block.get_block_data(&keys).unwrap()
+    else {
+        panic!("Expected Update payload");
+    };
+    let update = CompanyBlock::create_block_for_update(
+        create.company_id.clone(),
+        &create,
+        &update_data,
+        &alice,
+        &keys,
+        original[1].block.timestamp,
+    )
+    .unwrap();
+    check_new_legacy_block(
+        BlockchainType::Company,
+        &update,
+        &original[1].plaintext_data_bytes,
+        &keys,
+    );
+    assert!(update.validate_with_previous(&create));
+    let CompanyBlockPayload::Update(decoded) = update.get_block_data(&keys).unwrap() else {
+        panic!("Expected Update payload");
+    };
+    assert_eq!(decoded, update_data);
+    update.verify_and_get_signer(&keys).unwrap();
+}
+
+#[test]
+fn identity_constructors_preserve_legacy_wire_format() {
+    let original: Vec<IdentityBlockPlaintextWrapper> = read_borsh("identity.borsh");
+    let keys = fixture_keys(1);
+    let IdentityBlockPayload::Create(create_data) =
+        original[0].block.get_block_data(&keys).unwrap()
+    else {
+        panic!("Expected Create payload");
+    };
+    let create = IdentityBlock::create_block_for_create(
+        original[0].block.previous_hash.clone(),
+        &create_data,
+        &keys,
+        original[0].block.timestamp,
+    )
+    .unwrap();
+    check_new_legacy_block(
+        BlockchainType::Identity,
+        &create,
+        &original[0].plaintext_data_bytes,
+        &keys,
+    );
+    let IdentityBlockPayload::Update(update_data) =
+        original[1].block.get_block_data(&keys).unwrap()
+    else {
+        panic!("Expected Update payload");
+    };
+    let update = IdentityBlock::create_block_for_update(
+        &create,
+        &update_data,
+        &keys,
+        original[1].block.timestamp,
+    )
+    .unwrap();
+    check_new_legacy_block(
+        BlockchainType::Identity,
+        &update,
+        &original[1].plaintext_data_bytes,
+        &keys,
+    );
+    assert!(update.validate_with_previous(&create));
+    let IdentityBlockPayload::Update(decoded) = update.get_block_data(&keys).unwrap() else {
+        panic!("Expected Update payload");
+    };
+    assert_eq!(decoded, update_data);
+    update.verify_and_get_signer(&keys).unwrap();
+}
+
+#[test]
+fn bill_payload_type_must_match_operation() {
+    let original: Vec<BillBlockPlaintextWrapper> = read_borsh("bill.borsh");
+    let keys = fixture_keys(3);
+    let issue = &original[0];
+    let accept = &original[1];
+    // Correct payload types work
+    assert!(
+        issue
+            .block
+            .get_decrypted_block::<BillIssueBlockData>(&keys)
+            .is_ok()
+    );
+    assert!(
+        accept
+            .block
+            .get_decrypted_block::<BillAcceptBlockData>(&keys)
+            .is_ok()
+    );
+    // Wrong payload types are rejected
+    assert!(matches!(
+        issue
+            .block
+            .get_decrypted_block::<BillAcceptBlockData>(&keys),
+        Err(Error::InvalidBlockOp)
+    ));
+    assert!(matches!(
+        accept
+            .block
+            .get_decrypted_block::<BillIssueBlockData>(&keys),
+        Err(Error::InvalidBlockOp)
+    ));
+    // The plaintext reader works the same
+    assert!(matches!(
+        issue.decode_payload::<BillAcceptBlockData>(),
+        Err(Error::InvalidBlockOp)
+    ));
+    assert!(matches!(
+        accept.decode_payload::<BillIssueBlockData>(),
+        Err(Error::InvalidBlockOp)
+    ));
 }
