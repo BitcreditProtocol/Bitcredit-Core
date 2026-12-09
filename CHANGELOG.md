@@ -1,3 +1,18 @@
+# 0.6.4
+
+* `ebill_flutter_ffi` builds its Rust library with a Dart build hook (native assets) instead of Cargokit, so it is no longer a Flutter plugin and needs neither CocoaPods nor Swift Package Manager (#1050)
+    * Consuming apps must use Flutter 3.50 or newer
+    * Consuming apps can remove `ebill_flutter_ffi` from their Podfiles; if no other plugin needs CocoaPods, they can drop CocoaPods and migrate to Swift Package Manager
+    * On iOS and macOS the library is bundled as the dynamic framework `bcr_ebill_flutter_ffi.framework` instead of a statically linked pod; Flutter embeds it without linking it, so apps must call `RustLib.init()` without `ExternalLibrary.process()`
+    * Local builds need rustup; the hook uses the toolchain pinned in `crates/bcr-ebill-flutter-ffi/rust-toolchain.toml` (1.100.0)
+    * Precompiled binaries: opt in with `hooks: user_defines: ebill_flutter_ffi: use_precompiled_binaries: true` in the app `pubspec.yaml`; `cargokit_options.yaml` and `CARGOKIT_USE_PRECOMPILED_BINARIES` no longer have any effect
+    * Precompiled binaries target Android API 24, iOS 15 and macOS 13, and the Apple binaries are now dylibs, so earlier `precompiled_*` releases are not reused; `i686-linux-android` is no longer published, since Flutter does not build it
+    * The precompiled crate hash covers every file of every workspace crate (Cargokit's covered only each crate's `src/`, manifests, lockfiles and `build.rs`), byte for byte except that CRLF counts as LF in UTF-8 text, so changes such as a new SQL migration or a removed final newline select new binaries
+    * A local cargo build re-runs when any hashed file changes, including the root `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml` or another crate's manifest, so a release-profile change no longer leaves the previous library in place
+    * Downloads reject a signature over 4 KiB or a library over 256 MiB; the hook's last log line says where the library came from: `Using precompiled binary <url>, downloaded now (...)`, `... reused from the verified cache (...)` or `Built bcr_ebill_flutter_ffi for <target> with cargo (...)`
+    * `dart run` runs the hook for the host whenever the program's dependency graph includes `ebill_flutter_ffi`: any script in an app that depends on it does, a package executable only if its package depends on `ebill_flutter_ffi` (`build_runner` does not)
+    * Release builds strip only debug info (`strip = "debuginfo"`), so the library keeps function names for crash symbolication; Flutter (iOS, macOS) and the Android Gradle plugin strip the packaged copy, but Linux bundles ship it as built (about +4.5 MB)
+
 # 0.6.3
 
 * Adds serialization infrastructure for the new versioned Block Data
