@@ -72,22 +72,19 @@ pub fn calculate_settlement_amount(
     rate: ExchangeRate,
 ) -> Result<Amount, ProtocolValidationError> {
     validate_bill_amount(&amount)?;
+
     if rate.base != amount.unit || rate.quote != DEFAULT_CURRENCY_UNIT {
         return Err(ProtocolValidationError::InvalidCurrency);
     }
-    if rate.rate <= Decimal::ZERO {
+
+    if amount.unit == DEFAULT_CURRENCY_UNIT && rate.rate != Decimal::ONE {
         return Err(ProtocolValidationError::InvalidSum);
     }
-    let settlement_amount = if amount.unit == DEFAULT_CURRENCY_UNIT {
-        // SAT-denominated payments use an identity rate
-        if rate.rate != Decimal::ONE {
-            return Err(ProtocolValidationError::InvalidSum);
-        }
-        amount
-    } else {
-        let rated_amount = amount.to_rate(rate)?;
-        rated_amount.convert(RoundingStrategy::ToPositiveInfinity)?
-    };
+
+    let settlement_amount = amount
+        .to_rate(rate)?
+        .convert(RoundingStrategy::ToPositiveInfinity)?;
+
     validate_bill_amount(&settlement_amount)?;
     Ok(settlement_amount)
 }
@@ -235,10 +232,10 @@ mod tests {
     #[test]
     fn settlement_amount_rejects_invalid_rates() {
         for rate in ["0", "-1"] {
-            assert_eq!(
+            assert!(matches!(
                 calculate_settlement_amount(usd_amount(100), usd_sat_rate(rate),),
-                Err(ProtocolValidationError::InvalidSum),
-            );
+                Err(ProtocolValidationError::InvalidAmount(_))
+            ));
         }
     }
 
