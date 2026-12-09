@@ -1,3 +1,19 @@
+# 0.7.0
+
+* Upgrade bcr-common
+* Add shared monetary types from bcr-common
+* Add E-Bill v2 payloads for bills
+    * Add `arbitration_offer_text` to `BillIssueBlockDataV2`
+    * Add `bill_text` to `BillIssueBlockDataV2`
+    * Use new `Amount` type in `BillIssueBlockDataV2`
+    * Use new `BillPaymentBlockDataV2` using the new `RatedAmount` and add `settlement_amount` for the calculated settlement amount in 
+        * `BillRequestToPayBlockDataV2`
+        * `BillOfferToSellBlockDataV2`
+        * `BillRequestRecourseBlockDataV2`
+        * `BillMintBlockDataV2`
+    * Add `files` to all v2 bill blocks except `Issues`, which already has it
+* Freeze legacy v1 payloads and monetary types
+
 # 0.6.3
 
 * Adds serialization infrastructure for the new versioned Block Data

@@ -38,6 +38,7 @@ enum EbillFfiErrorCode {
   fieldEmpty,
   fieldInvalid,
   invalidSum,
+  invalidAmount,
   invalidCurrency,
   invalidBitcoinAddress,
   invalidBitcoinDescriptor,

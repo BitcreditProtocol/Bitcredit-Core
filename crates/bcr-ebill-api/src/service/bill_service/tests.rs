@@ -7288,7 +7288,7 @@ async fn check_mint_state_minting_enabled_proofs() {
         Ok(ecash::KeySet {
             id: ecash::Id::V1([0; 7]),
             unit: ecash::DEFAULT_CURRENCY_UNIT,
-            keys: bcr_common::cashu::Keys::new(std::collections::BTreeMap::default()),
+            keys: std::collections::BTreeMap::default(),
             final_expiry: None,
             active: Some(true),
             input_fee_ppk: 0,

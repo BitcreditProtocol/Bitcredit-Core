@@ -12,9 +12,10 @@ pub mod email;
 pub mod hash;
 pub mod identification;
 pub mod identity_proof;
+pub mod legacy_money;
+pub mod money;
 pub mod name;
 pub mod signature;
-pub mod sum;
 pub mod timestamp;
 pub mod zip;
 

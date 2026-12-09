@@ -16,7 +16,6 @@ use bcr_ebill_core::{
 use bitcoin::hashes::{Hash, sha256};
 use bitcoin::secp256k1::rand::{prelude::SliceRandom, thread_rng};
 use serde_json::Value;
-use std::ops::Deref;
 use std::str::FromStr;
 use std::sync::Arc;
 use thiserror::Error;
@@ -237,8 +236,7 @@ impl MintClientApi for MintClient {
                 Error::mint_client("Could not get mint info", e)
             })?
             .node_id;
-        let clowder_node_id =
-            NodeId::new(clowder_id.deref().to_owned(), self.config.bitcoin_network());
+        let clowder_node_id = NodeId::new(clowder_id, self.config.bitcoin_network());
         let currency = self
             .client(mint_url)?
             .keyset_info(keyset.id.into())
@@ -260,18 +258,28 @@ impl MintClientApi for MintClient {
             })?;
 
         // create proofs
-        let proofs = cashu::dhke::construct_proofs(blinded_signatures, rs, secrets, &keyset.keys)
-            .map_err(|e| {
-            log::error!("Couldn't construct proofs for {quote_id}: {e}");
-            Error::ProofConstruction
-        })?;
+        let cashu_keyset: cashu::KeySet = keyset.into();
+        let proofs =
+            cashu::dhke::construct_proofs(blinded_signatures, rs, secrets, &cashu_keyset.keys)
+                .map_err(|e| {
+                    log::error!("Couldn't construct proofs for {quote_id}: {e}");
+                    Error::ProofConstruction
+                })?;
 
         // generate token from proofs
         let token = wallet::Token::BitcrV5(
             wallet::BitcrTokenV5::new(
                 clowder_node_id,
                 currency.into(),
-                proofs.into_iter().map(|p| p.into()).collect(),
+                proofs
+                    .into_iter()
+                    .map(|p| {
+                        p.try_into().map_err(|e| {
+                            log::error!("Couldn't convert proofs for {quote_id}: {e}");
+                            Error::ProofConstruction.into()
+                        })
+                    })
+                    .collect::<Result<_>>()?,
             )
             .with_memo(bill_id.to_string())
             .with_mint_url(token_mint_url.to_string()),
@@ -308,9 +316,14 @@ impl MintClientApi for MintClient {
         let public_key = cdk01::PublicKey::from_hex(requester_keys.get_public_key())
             .map_err(|_| Error::PubKey)?;
 
+        #[allow(deprecated)]
         let mint_request_id = self
             .client(mint_url)?
-            .enquire(shared_bill, public_key, &requester_keys.get_key_pair())
+            .enquire_v1(
+                shared_bill.into(),
+                public_key,
+                &requester_keys.get_key_pair(),
+            )
             .await
             .map_err(|e| {
                 log::error!("Error enquiring to mint {mint_url}: {e}");
@@ -399,7 +412,7 @@ impl MintClientApi for MintClient {
         let derived_payment_address_from_beta = self
             .client(beta_url)?
             .derive_ebill_payment_address(
-                *mint_info.node_id,
+                mint_info.node_id,
                 bill_id.to_owned(),
                 block_id.inner(),
                 sha256::Hash::from_byte_array(previous_block_hash.decode_to_array()),

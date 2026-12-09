@@ -29,6 +29,7 @@ pub enum EbillFfiErrorCode {
     FieldEmpty,
     FieldInvalid,
     InvalidSum,
+    InvalidAmount,
     InvalidCurrency,
     InvalidBitcoinAddress,
     InvalidBitcoinDescriptor,
@@ -306,6 +307,7 @@ fn protocol_validation_error_data(e: ProtocolValidationError) -> EbillFfiError {
         ProtocolValidationError::FieldEmpty(_) => err_400(e, EbillFfiErrorCode::FieldEmpty),
         ProtocolValidationError::FieldInvalid(_) => err_400(e, EbillFfiErrorCode::FieldInvalid),
         ProtocolValidationError::InvalidSum => err_400(e, EbillFfiErrorCode::InvalidSum),
+        ProtocolValidationError::InvalidAmount(_) => err_400(e, EbillFfiErrorCode::InvalidAmount),
         ProtocolValidationError::InvalidBitcoinAddress => {
             err_400(e, EbillFfiErrorCode::InvalidBitcoinAddress)
         }

@@ -50,11 +50,12 @@ impl BillBlockPlaintextWrapper {
 
     /// Decodes the original plaintext using the schema declared by its associated signed block
     pub fn decode_payload<T: BlockPayloadCodec<OpCode = BillOpCode>>(&self) -> Result<T> {
-        decode_payload::<T>(
-            self.block.op_code(),
-            self.block.payload_version()?,
-            &self.plaintext_data_bytes,
-        )
+        if !T::matches_op_code(self.block.op_code()) {
+            return Err(Error::InvalidBlockOp);
+        }
+        let version = self.block.payload_version()?;
+        require_supported_payload_version(self.block.op_code(), version)?;
+        decode_payload::<T>(self.block.op_code(), version, &self.plaintext_data_bytes)
     }
 
     pub fn get_bill_data(&self) -> Result<BillIssueBlockData> {

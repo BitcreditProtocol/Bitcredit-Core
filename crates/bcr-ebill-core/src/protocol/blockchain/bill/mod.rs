@@ -9,6 +9,7 @@ use strum::{Display, EnumString};
 pub mod block;
 pub mod chain;
 pub mod participant;
+pub mod payload_v2;
 pub mod validation;
 
 pub use block::BillBlock;
