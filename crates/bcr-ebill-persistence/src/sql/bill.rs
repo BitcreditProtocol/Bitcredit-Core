@@ -16,7 +16,6 @@ use bcr_ebill_core::application::contact::{
 use bcr_ebill_core::protocol::Country;
 use bcr_ebill_core::protocol::Date;
 use bcr_ebill_core::protocol::Name;
-use bcr_ebill_core::protocol::Sum;
 use bcr_ebill_core::protocol::Timestamp;
 use bcr_ebill_core::protocol::blockchain::bill::participant::{
     BillAnonParticipant, BillIdentParticipant, BillParticipant, BillSignatory, SignedBy,
@@ -1279,14 +1278,16 @@ impl From<&PostalAddress> for PostalAddressDb {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BillHistoryBlockPaymentDataDb {
-    pub sum: Sum,
+    pub rated_amount: RatedAmount,
+    pub recorded_settlement_amount: Option<Amount>,
     pub payment_address: BitcoinAddress,
 }
 
 impl From<BillHistoryBlockPaymentDataDb> for BillHistoryBlockPaymentData {
     fn from(value: BillHistoryBlockPaymentDataDb) -> Self {
         Self {
-            sum: value.sum,
+            rated_amount: value.rated_amount,
+            recorded_settlement_amount: value.recorded_settlement_amount,
             payment_address: value.payment_address,
         }
     }
@@ -1295,7 +1296,8 @@ impl From<BillHistoryBlockPaymentDataDb> for BillHistoryBlockPaymentData {
 impl From<BillHistoryBlockPaymentData> for BillHistoryBlockPaymentDataDb {
     fn from(value: BillHistoryBlockPaymentData) -> Self {
         Self {
-            sum: value.sum,
+            rated_amount: value.rated_amount,
+            recorded_settlement_amount: value.recorded_settlement_amount,
             payment_address: value.payment_address,
         }
     }

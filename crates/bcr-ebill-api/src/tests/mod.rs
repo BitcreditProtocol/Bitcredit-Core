@@ -5,7 +5,7 @@ pub mod tests {
     use crate::service::transport_service::{self, chain_keys::ChainKeyServiceApi};
     use crate::{DevModeConfig, MintConfig, NostrConfig, NostrContactStoreApi, PaymentConfig};
     use async_trait::async_trait;
-    use bcr_common::core::amount::Amount;
+    use bcr_common::core::amount::{Amount, RatedAmount};
     use bcr_common::core::{BillId, NodeId};
     use bcr_common::ecash::DEFAULT_CURRENCY_UNIT;
     use bcr_ebill_core::protocol::Address;
@@ -20,6 +20,7 @@ pub mod tests {
     use bcr_ebill_core::protocol::Sum;
     use bcr_ebill_core::protocol::Timestamp;
     use bcr_ebill_core::protocol::blockchain::bill::BitcreditBill;
+    use bcr_ebill_core::protocol::money::sat_identity_rate;
     use bcr_ebill_core::protocol::{EmailIdentityProofData, SignedIdentityProof};
     use bcr_ebill_core::{
         application::ServiceTraitBounds,
@@ -1004,6 +1005,19 @@ pub mod tests {
             country_of_payment: Country::AT,
             files: vec![],
         }
+    }
+
+    pub fn sat_amount_test(amount: u64) -> Amount {
+        Amount {
+            amount,
+            unit: DEFAULT_CURRENCY_UNIT,
+        }
+    }
+
+    pub fn rated_sat_amount_test(amount: u64) -> RatedAmount {
+        sat_amount_test(amount)
+            .to_rate(sat_identity_rate())
+            .unwrap()
     }
 
     pub fn bill_identified_participant_only_node_id(node_id: NodeId) -> BillIdentParticipant {

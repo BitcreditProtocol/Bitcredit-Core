@@ -1,4 +1,7 @@
-use super::money::{AmountFfi, RatedAmountFfi};
+use super::money::{AmountFfi, ExchangeRateFfi, RatedAmountFfi};
+use crate::ffi::data::{
+    FileFfi, PostalAddressFfi, contact::ContactTypeFfi, notification::NotificationFfi,
+};
 use bcr_ebill_core::{
     application::{
         bill::{
@@ -23,10 +26,6 @@ use bcr_ebill_core::{
             BillAnonParticipant, BillIdentParticipant, BillParticipant, PastEndorsee, SignedBy,
         },
     },
-};
-
-use crate::ffi::data::{
-    FileFfi, PostalAddressFfi, contact::ContactTypeFfi, notification::NotificationFfi,
 };
 
 #[derive(Debug, Clone)]
@@ -65,25 +64,21 @@ pub struct RequestToMintBitcreditBillPayload {
 pub struct OfferToSellBitcreditBillPayload {
     pub buyer: String,
     pub bill_id: String,
-    pub sum: String,
-    #[allow(unused)]
-    pub currency: String,
+    pub rated_amount: RatedAmountFfi,
     pub buying_deadline: String,
 }
 
 #[derive(Debug)]
 pub struct RequestToPayBitcreditBillPayload {
     pub bill_id: String,
-    #[allow(unused)]
-    pub currency: String,
+    pub exchange_rate: ExchangeRateFfi,
     pub payment_deadline: String,
 }
 
 #[derive(Debug)]
 pub struct RequestToPayAsMintBitcreditBillPayload {
     pub bill_id: String,
-    #[allow(unused)]
-    pub currency: String,
+    pub exchange_rate: ExchangeRateFfi,
     pub payment_deadline: String,
     pub payment_address: String,
 }
@@ -92,9 +87,8 @@ pub struct RequestToPayAsMintBitcreditBillPayload {
 pub struct RequestRecourseForPaymentPayload {
     pub bill_id: String,
     pub recoursee: String,
-    #[allow(unused)]
-    pub currency: String,
-    pub sum: String,
+    pub amount: AmountFfi,
+    pub exchange_rate: ExchangeRateFfi,
     pub recourse_deadline: String,
 }
 
@@ -102,6 +96,7 @@ pub struct RequestRecourseForPaymentPayload {
 pub struct RequestRecourseForAcceptancePayload {
     pub bill_id: String,
     pub recoursee: String,
+    pub exchange_rate: ExchangeRateFfi,
     pub recourse_deadline: String,
 }
 
@@ -1073,16 +1068,16 @@ impl From<BillHistoryBlock> for BillHistoryBlockFfi {
 
 #[derive(Debug, Clone)]
 pub struct BillHistoryBlockPaymentDataFfi {
-    pub currency: String,
-    pub sum: String,
+    pub rated_amount: RatedAmountFfi,
+    pub recorded_settlement_amount: Option<AmountFfi>,
     pub payment_address: String,
 }
 
 impl From<BillHistoryBlockPaymentData> for BillHistoryBlockPaymentDataFfi {
     fn from(value: BillHistoryBlockPaymentData) -> Self {
         Self {
-            currency: value.sum.currency().code().to_owned(),
-            sum: value.sum.as_sat_string(),
+            rated_amount: value.rated_amount.into(),
+            recorded_settlement_amount: value.recorded_settlement_amount.map(Into::into),
             payment_address: value.payment_address.assume_checked().to_string(),
         }
     }

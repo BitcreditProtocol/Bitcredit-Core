@@ -165,7 +165,7 @@ pub(super) fn notifications_for_bill_action(
         }
         BillAction::OfferToSell(buyer, _, _) => event.generate_offer_to_sell_messages(buyer),
         BillAction::Sell(buyer) => event.generate_bill_sold_messages(buyer),
-        BillAction::RequestRecourse(recoursee, reason, _) => {
+        BillAction::RequestRecourse(recoursee, reason, _, _) => {
             let action = match reason {
                 RecourseReason::Accept => ActionType::AcceptBill,
                 RecourseReason::Pay(_) => ActionType::PayBill,
@@ -208,7 +208,7 @@ pub(super) fn action_email_recipients(event: &BillChainEvent, action: &BillActio
         BillAction::RequestAcceptance(_) | BillAction::RequestToPay(_, _, _) => {
             Some(event.bill.drawee.node_id.clone())
         }
-        BillAction::RequestRecourse(recoursee, _, _) | BillAction::Recourse(recoursee) => {
+        BillAction::RequestRecourse(recoursee, _, _, _) | BillAction::Recourse(recoursee) => {
             Some(recoursee.node_id.clone())
         }
         BillAction::Mint(_, _) | BillAction::Endorse(_) => {

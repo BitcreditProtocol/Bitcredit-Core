@@ -240,6 +240,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_box_autoadd_accept_company_invite_payload(dynamic raw);
 
   @protected
+  AmountFfi dco_decode_box_autoadd_amount_ffi(dynamic raw);
+
+  @protected
   ApproveContactSharePayload
   dco_decode_box_autoadd_approve_contact_share_payload(dynamic raw);
 
@@ -930,6 +933,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  AmountFfi? dco_decode_opt_box_autoadd_amount_ffi(dynamic raw);
+
+  @protected
   BillCurrentWaitingStateFfi?
   dco_decode_opt_box_autoadd_bill_current_waiting_state_ffi(dynamic raw);
 
@@ -1433,6 +1439,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   sse_decode_box_autoadd_accept_company_invite_payload(
     SseDeserializer deserializer,
   );
+
+  @protected
+  AmountFfi sse_decode_box_autoadd_amount_ffi(SseDeserializer deserializer);
 
   @protected
   ApproveContactSharePayload
@@ -2299,6 +2308,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  AmountFfi? sse_decode_opt_box_autoadd_amount_ffi(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BillCurrentWaitingStateFfi?
   sse_decode_opt_box_autoadd_bill_current_waiting_state_ffi(
     SseDeserializer deserializer,
@@ -2935,6 +2949,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_accept_company_invite_payload(
     AcceptCompanyInvitePayload self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_amount_ffi(
+    AmountFfi self,
     SseSerializer serializer,
   );
 
@@ -3978,6 +3998,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_amount_ffi(
+    AmountFfi? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_bill_current_waiting_state_ffi(

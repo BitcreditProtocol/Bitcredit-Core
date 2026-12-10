@@ -1,6 +1,8 @@
 use super::service::BillService;
 use super::{Error, Result};
+use bcr_common::core::amount::Amount;
 use bcr_common::core::{BillId, NodeId};
+use bcr_common::ecash::DEFAULT_CURRENCY_UNIT;
 use bcr_ebill_core::application::bill::{
     BillAcceptState, BillCallerActions, BillCallerBillAction, BillCallerPayment,
     BillCallerPaymentAction, BillCallerPaymentState, BillMintState, BillMintStatus,
@@ -11,14 +13,13 @@ use bcr_ebill_core::application::contact::Contact;
 use bcr_ebill_core::protocol::Timestamp;
 use bcr_ebill_core::protocol::Validate;
 use bcr_ebill_core::protocol::blockchain::Block;
-use bcr_ebill_core::protocol::blockchain::bill::block::BillIssueBlockData;
+use bcr_ebill_core::protocol::blockchain::bill::payload_v2::BillIssueBlockDataV2;
 use bcr_ebill_core::protocol::blockchain::bill::{BillValidateActionData, PaymentStatus};
 use bcr_ebill_core::protocol::crypto::btc::{
     calculate_tweak_hash_for_payment_request, get_combined_private_descriptor,
 };
-use bcr_ebill_core::protocol::money::legacy_nominal_amount;
 use bcr_ebill_core::protocol::{Date, ProtocolValidationError};
-use bcr_ebill_core::protocol::{EmailIdentityProofData, SignedIdentityProof, Sum};
+use bcr_ebill_core::protocol::{EmailIdentityProofData, SignedIdentityProof};
 use bcr_ebill_core::{
     application::bill::{
         BillAcceptanceStatus, BillCurrentWaitingState, BillData, BillParticipants,
@@ -103,7 +104,7 @@ impl BillService {
             drawer: drawer_contact,
             payee: payee_contact,
             endorsee: endorsee_contact,
-            amount: legacy_nominal_amount(&bill_first_version.sum)?,
+            amount: bill_first_version.amount,
             maturity_date: bill_first_version.maturity_date,
             issue_date: bill_first_version.issue_date,
             country_of_payment: bill_first_version.country_of_payment,
@@ -429,9 +430,7 @@ impl BillService {
                 if let OfferToSellWaitingForPayment::Yes(ref payment_info) =
                     offer_to_sell_waiting_for_payment_state
                 {
-                    let instruction = chain
-                        .get_payment_instruction(payment_info.block_id, bill_keys)
-                        .map_err(|e| Error::Protocol(e.into()))?;
+                    let instruction = &payment_info.instruction;
                     // we're waiting, collect data
                     let payment_state = self
                         .store
@@ -645,9 +644,7 @@ impl BillService {
                 if let RecourseWaitingForPayment::Yes(ref payment_info) =
                     recourse_waiting_for_payment_state
                 {
-                    let instruction = chain
-                        .get_payment_instruction(payment_info.block_id, bill_keys)
-                        .map_err(|e| Error::Protocol(e.into()))?;
+                    let instruction = &payment_info.instruction;
                     // we're waiting, collect data
                     let payment_state = self
                         .store
@@ -737,7 +734,7 @@ impl BillService {
                                 time_of_request: last_block.timestamp,
                                 rated_amount: instruction.rated_amount,
                                 settlement_amount: instruction.settlement_amount,
-                                address_to_pay: instruction.payment_address,
+                                address_to_pay: instruction.payment_address.clone(),
                                 tx_id,
                                 in_mempool,
                                 confirmations,
@@ -944,7 +941,7 @@ impl BillService {
         chain: &BillBlockchain,
         bill_keys: &BcrKeys,
         is_paid: bool,
-        bill: &BillIssueBlockData,
+        bill: &BillIssueBlockDataV2,
     ) -> Result<Vec<PastPaymentResult>> {
         let mut result = vec![];
 
@@ -1043,9 +1040,7 @@ impl BillService {
             .map_err(|e| Error::Protocol(e.into()))?;
 
         for past_sell_payment in past_sell_payments {
-            let instruction = chain
-                .get_payment_instruction(past_sell_payment.0.block_id, bill_keys)
-                .map_err(|e| Error::Protocol(e.into()))?;
+            let instruction = past_sell_payment.0.instruction;
 
             result.push(PastPaymentResult::Sell(PastPaymentDataSell {
                 time_of_request: past_sell_payment.2,
@@ -1072,9 +1067,7 @@ impl BillService {
             .map_err(|e| Error::Protocol(e.into()))?;
 
         for past_recourse_payment in past_recourse_payments {
-            let instruction = chain
-                .get_payment_instruction(past_recourse_payment.0.block_id, bill_keys)
-                .map_err(|e| Error::Protocol(e.into()))?;
+            let instruction = past_recourse_payment.0.instruction;
 
             result.push(PastPaymentResult::Recourse(PastPaymentDataRecourse {
                 time_of_request: past_recourse_payment.2,
@@ -1409,7 +1402,10 @@ fn calculate_possible_bill_actions_for_caller(
         let recourse_reason: Option<RecourseReason> = match action {
             BillCallerBillAction::RequestRecourseForPayment => {
                 // This default values is not used
-                Some(RecourseReason::Pay(Sum::new_sat(1).expect("is valid sum")))
+                Some(RecourseReason::Pay(Amount {
+                    amount: 1,
+                    unit: DEFAULT_CURRENCY_UNIT,
+                }))
             }
             BillCallerBillAction::RequestRecourseForAcceptance => Some(RecourseReason::Accept),
             _ => None,

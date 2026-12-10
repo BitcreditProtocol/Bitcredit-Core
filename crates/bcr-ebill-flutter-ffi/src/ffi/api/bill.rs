@@ -24,6 +24,7 @@ use crate::ffi::{
     get_active_ctx,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use bcr_common::core::amount::{ExchangeRate, RatedAmount};
 use bcr_common::core::{BillId, NodeId};
 use bcr_ebill_api::service::transport_service::propagation::BLOCK_PROPAGATION_THRESHOLD;
 use bcr_ebill_api::service::{
@@ -39,8 +40,7 @@ use bcr_ebill_core::{
         nostr::PropagationBlockInfo,
     },
     protocol::{
-        BitcoinAddress, City, Country, Currency, Date, Name, ProtocolValidationError, Sum,
-        Timestamp,
+        BitcoinAddress, City, Country, Date, Name, ProtocolValidationError, Timestamp,
         blockchain::{
             bill::{
                 BillAction, BillIssueData, RecourseReason,
@@ -421,7 +421,7 @@ async fn offer_to_sell_bill(
     payload: OfferToSellBitcreditBillPayload,
     buyer: BillParticipant,
     timestamp: Timestamp,
-    sum: Sum,
+    rated_amount: RatedAmount,
     buying_deadline_timestamp: Timestamp,
 ) -> Result<(), EbillFfiError> {
     let (signer_public_data, signer_keys) = get_signer_public_data_and_keys(ctx.clone()).await?;
@@ -429,7 +429,7 @@ async fn offer_to_sell_bill(
     ctx.bill_service
         .execute_bill_action(
             &BillId::from_str(&payload.bill_id).map_err(ProtocolValidationError::from)?,
-            BillAction::OfferToSell(buyer.clone(), sum, buying_deadline_timestamp),
+            BillAction::OfferToSell(buyer.clone(), rated_amount, buying_deadline_timestamp),
             &signer_public_data,
             &signer_keys,
             timestamp,
@@ -458,7 +458,7 @@ pub async fn offer_to_sell(
         }
     };
 
-    let sum = Sum::new_sat_from_str(&offer_to_sell_payload.sum)?;
+    let rated_amount: RatedAmount = offer_to_sell_payload.rated_amount.clone().try_into()?;
     let timestamp = Timestamp::now();
     let deadline_ts = Date::new(&offer_to_sell_payload.buying_deadline)?.to_timestamp();
     offer_to_sell_bill(
@@ -466,7 +466,7 @@ pub async fn offer_to_sell(
         offer_to_sell_payload,
         public_data_buyer,
         timestamp,
-        sum,
+        rated_amount,
         deadline_ts,
     )
     .await
@@ -491,7 +491,7 @@ pub async fn offer_to_sell_blank(
         }
     };
 
-    let sum = Sum::new_sat_from_str(&offer_to_sell_payload.sum)?;
+    let rated_amount: RatedAmount = offer_to_sell_payload.rated_amount.clone().try_into()?;
     let timestamp = Timestamp::now();
     let deadline_ts = parse_deadline_string(&offer_to_sell_payload.buying_deadline)?;
     offer_to_sell_bill(
@@ -499,7 +499,7 @@ pub async fn offer_to_sell_blank(
         offer_to_sell_payload,
         BillParticipant::Anon(public_data_buyer),
         timestamp,
-        sum,
+        rated_amount,
         deadline_ts,
     )
     .await
@@ -591,7 +591,7 @@ pub async fn request_to_pay(
             &BillId::from_str(&request_to_pay_bill_payload.bill_id)
                 .map_err(ProtocolValidationError::from)?,
             BillAction::RequestToPay(
-                Currency::sat(), // TODO (currency): parse and use given currency
+                request_to_pay_bill_payload.exchange_rate.try_into()?,
                 parse_deadline_string(&request_to_pay_bill_payload.payment_deadline)?,
                 None,
             ),
@@ -617,7 +617,7 @@ pub async fn request_to_pay_as_mint(
             &BillId::from_str(&request_to_pay_bill_payload.bill_id)
                 .map_err(ProtocolValidationError::from)?,
             BillAction::RequestToPay(
-                Currency::sat(), // TODO (currency): parse and use given currency
+                request_to_pay_bill_payload.exchange_rate.try_into()?,
                 parse_deadline_string(&request_to_pay_bill_payload.payment_deadline)?,
                 Some(
                     BitcoinAddress::from_str(&request_to_pay_bill_payload.payment_address)
@@ -847,10 +847,9 @@ pub async fn reject_to_pay_recourse(
 pub async fn request_to_recourse_bill_payment(
     request_recourse_payload: RequestRecourseForPaymentPayload,
 ) -> Result<(), EbillFfiError> {
-    let sum = Sum::new_sat_from_str(&request_recourse_payload.sum)?;
-
     request_recourse(
-        RecourseReason::Pay(sum),
+        RecourseReason::Pay(request_recourse_payload.amount.try_into()?),
+        request_recourse_payload.exchange_rate.try_into()?,
         &BillId::from_str(&request_recourse_payload.bill_id)
             .map_err(ProtocolValidationError::from)?,
         &NodeId::from_str(&request_recourse_payload.recoursee)
@@ -866,6 +865,7 @@ pub async fn request_to_recourse_bill_acceptance(
 ) -> Result<(), EbillFfiError> {
     request_recourse(
         RecourseReason::Accept,
+        request_recourse_payload.exchange_rate.try_into()?,
         &BillId::from_str(&request_recourse_payload.bill_id)
             .map_err(ProtocolValidationError::from)?,
         &NodeId::from_str(&request_recourse_payload.recoursee)
@@ -1096,6 +1096,7 @@ pub(super) async fn get_signer_public_data_and_keys(
 
 async fn request_recourse(
     recourse_reason: RecourseReason,
+    exchange_rate: ExchangeRate,
     bill_id: &BillId,
     recoursee_node_id: &NodeId,
     recourse_deadline_timestamp: Timestamp,
@@ -1145,6 +1146,7 @@ async fn request_recourse(
             BillAction::RequestRecourse(
                 public_data_recoursee,
                 recourse_reason,
+                exchange_rate,
                 recourse_deadline_timestamp,
             ),
             &signer_public_data,

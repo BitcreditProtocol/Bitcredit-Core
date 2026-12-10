@@ -28,6 +28,7 @@ use super::{Block, Blockchain, BlockchainType};
 use crate::protocol::SchnorrSignature;
 use crate::protocol::blockchain::block_data::decrypt_block_data;
 use crate::protocol::crypto::BcrKeys;
+use crate::protocol::money::as_sat;
 use crate::protocol::{EditOptionalFieldMode, SecretKey, Sha256Hash};
 use borsh::{BorshDeserialize, BorshSerialize, from_slice, to_vec};
 use serde::de::DeserializeOwned;
@@ -177,7 +178,7 @@ fn legacy_bill_blocks() {
     let chain = BillBlockchain::new_from_blocks(blocks).unwrap();
     assert!(chain.is_chain_valid());
     assert_eq!(
-        chain.get_first_version_bill(&keys).unwrap().sum.as_sat(),
+        as_sat(&chain.get_first_version_bill(&keys).unwrap().amount).unwrap(),
         50_000
     );
     let exported = chain.get_chain_with_plaintext_block_data(&keys).unwrap();
