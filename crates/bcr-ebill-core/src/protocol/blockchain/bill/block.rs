@@ -3715,16 +3715,21 @@ pub mod tests {
             assert!(decode_payload::<V2>(&op_code, version, &bytes,).is_err());
             assert!(bill_payload_to_original_json(&op_code, version, &bytes,).is_err());
         }
-        // V2 remains disabled for production processing
+        // Both historical and current payload versions
+        // are supported by the production registry.
+        assert!(require_supported_payload_version(&op_code, 1,).is_ok());
+        assert!(require_supported_payload_version(&op_code, 2,).is_ok());
         assert!(matches!(
-            require_supported_payload_version(&op_code, 2),
-            Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
+            require_supported_payload_version(&op_code, 258,),
+            Err(Error::UnsupportedBlockPayloadVersion { version: 258 }),
         ));
-        // Never write a V2 payload in a legacy envelope
-        assert!(matches!(
-            encode_payload_for_write(&op_code, &current),
-            Err(Error::BlockInvalid),
-        ));
+        // Production encoding uses the current payload inside a versioned envelope
+        let (encoding, bytes) = encode_payload_for_write(&op_code, &current).unwrap();
+        assert_eq!(
+            encoding,
+            BlockDataEncoding::Versioned { payload_version: 2 },
+        );
+        assert_eq!(bytes, current.encode_current().unwrap(),);
         // The historical representation is untouched
         assert_eq!(borsh::to_vec(legacy).unwrap(), legacy_bytes,);
         current
@@ -4036,10 +4041,10 @@ pub mod tests {
         assert_eq!(decoded.validate(), Err(ProtocolValidationError::InvalidSum),);
     }
 
-    fn assert_v2_block_not_enabled<V1, V2>(op_code: BillOpCode, payload: &V2)
+    fn assert_v2_block_can_be_read<V1, V2>(op_code: BillOpCode, payload: &V2)
     where
         V1: BlockPayloadCodec<OpCode = BillOpCode>,
-        V2: BlockPayloadCodec<OpCode = BillOpCode>,
+        V2: BlockPayloadCodec<OpCode = BillOpCode> + std::fmt::Debug + PartialEq + serde::Serialize,
     {
         let plaintext = payload.encode_current().unwrap();
         let bill_keys = BcrKeys::new();
@@ -4082,10 +4087,8 @@ pub mod tests {
             Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
         ));
         // Even selecting the V2 codec explicitly cannot bypass the production registry
-        assert!(matches!(
-            block.get_decrypted_block::<V2>(&bill_keys),
-            Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
-        ));
+        let decoded = block.get_decrypted_block::<V2>(&bill_keys).unwrap();
+        assert_eq!(&decoded, payload);
         let wrapper = BillBlockPlaintextWrapper {
             block,
             plaintext_data_bytes: plaintext,
@@ -4094,24 +4097,17 @@ pub mod tests {
             wrapper.decode_payload::<V1>(),
             Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
         ));
-        assert!(matches!(
-            wrapper.decode_payload::<V2>(),
-            Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
-        ));
-        assert!(matches!(
-            wrapper.to_json_text(),
-            Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
-        ));
+        let decoded = wrapper.decode_payload::<V2>().unwrap();
+        assert_eq!(&decoded, payload);
+        let json: serde_json::Value =
+            serde_json::from_str(&wrapper.to_json_text().unwrap()).unwrap();
+
+        assert_eq!(json["data"], serde_json::to_value(payload).unwrap(),);
         if matches!(wrapper.block.op_code(), BillOpCode::Issue) {
-            assert!(matches!(
-                wrapper.get_bill_data(),
-                Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
-            ));
             let chain = BillBlockchain::new_from_blocks(vec![wrapper.block.clone()]).unwrap();
-            assert!(matches!(
-                chain.get_first_version_bill(&bill_keys),
-                Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
-            ));
+            let issue = chain.get_first_version_bill(&bill_keys).unwrap();
+            assert_eq!(serde_json::to_value(&issue).unwrap(), json["data"],);
+            assert_eq!(wrapper.get_bill_data().unwrap(), issue,);
             assert!(matches!(
                 chain.get_legacy_issue_sum(&bill_keys),
                 Err(Error::UnsupportedBlockPayloadVersion { version: 2 }),
@@ -4120,7 +4116,7 @@ pub mod tests {
     }
 
     #[test]
-    fn monetary_v2_block_not_enabled_for_production_reads() {
+    fn monetary_v2_block_can_be_read() {
         let mut issue = BillIssueBlockDataV2::try_from(valid_bill_issue_block_data()).unwrap();
         issue.amount = Amount {
             amount: 10_000,
@@ -4129,17 +4125,17 @@ pub mod tests {
         issue.arbitration_offer_text = Some("Example arbitration offer".to_owned());
         issue.bill_text = Some("Example bill text".to_owned());
         issue.files.push(payload_test_file());
-        assert_v2_block_not_enabled::<BillIssueBlockData, BillIssueBlockDataV2>(
+        assert_v2_block_can_be_read::<BillIssueBlockData, BillIssueBlockDataV2>(
             BillOpCode::Issue,
             &issue,
         );
     }
 
     #[test]
-    fn bill_payload_v2_accept_not_enabled_for_production_reads() {
+    fn bill_payload_v2_accept_can_be_read() {
         let mut accept = BillAcceptBlockDataV2::from(valid_accept_payload_for_codec_test());
         accept.files.push(payload_test_file());
-        assert_v2_block_not_enabled::<BillAcceptBlockData, BillAcceptBlockDataV2>(
+        assert_v2_block_can_be_read::<BillAcceptBlockData, BillAcceptBlockDataV2>(
             BillOpCode::Accept,
             &accept,
         );
@@ -4560,7 +4556,7 @@ pub mod tests {
         let request = BillRequestToPayBlockDataV2::try_from(valid_req_to_pay_block_data()).unwrap();
         let plaintext = request.encode_current().unwrap();
         let ciphertext = crypto::encrypt_ecies(&plaintext, &bill_keys.pub_key()).unwrap();
-        for version in [2, 258] {
+        for version in [3, 258] {
             let data = encode_block_data(
                 BlockchainType::Bill,
                 BlockDataEncoding::Versioned {

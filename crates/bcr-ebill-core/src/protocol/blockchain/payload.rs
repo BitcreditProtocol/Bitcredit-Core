@@ -319,25 +319,32 @@ mod tests {
     }
 
     #[test]
-    fn newer_payload_cannot_be_written_as_legacy() {
+    fn newer_payload_uses_versioned_encoding() {
         let payload = TestPayload {
             value: 42,
             additional_field: true,
         };
-        assert!(matches!(
-            encode_payload_for_write(&TestOpCode::Update, &payload,),
-            Err(Error::BlockInvalid)
-        ));
+        let (encoding, bytes) = encode_payload_for_write(&TestOpCode::Update, &payload).unwrap();
+        assert_eq!(
+            encoding,
+            BlockDataEncoding::Versioned { payload_version: 2 },
+        );
+        assert_eq!(bytes, payload.encode_current().unwrap(),);
     }
 
     #[test]
-    fn production_write_policy_is_still_legacy() {
-        assert_eq!(
-            block_data_encoding_for_write(1).unwrap(),
-            BlockDataEncoding::Legacy,
-        );
-        for version in [0, 2, 3, u16::MAX] {
-            assert!(block_data_encoding_for_write(version).is_err());
+    fn production_write_policy_is_versioned() {
+        for version in [1, 2, 3, u16::MAX] {
+            assert_eq!(
+                block_data_encoding_for_write(version).unwrap(),
+                BlockDataEncoding::Versioned {
+                    payload_version: version,
+                },
+            );
         }
+        assert!(matches!(
+            block_data_encoding_for_write(0),
+            Err(Error::BlockInvalid),
+        ));
     }
 }
