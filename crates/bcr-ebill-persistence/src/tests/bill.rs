@@ -42,7 +42,7 @@ fn paid_data() -> PaidData {
 }
 
 fn request_to_pay_block(id: &BillId, previous: &BillBlock, timestamp: Timestamp) -> BillBlock {
-    BillBlock::create_block_for_request_to_pay(
+    BillBlock::create_legacy_block_for_request_to_pay(
         id.clone(),
         previous,
         &BillRequestToPayBlockData {
@@ -68,7 +68,7 @@ fn request_to_pay_block(id: &BillId, previous: &BillBlock, timestamp: Timestamp)
 }
 
 fn request_to_accept_block(id: &BillId, previous: &BillBlock, timestamp: Timestamp) -> BillBlock {
-    BillBlock::create_block_for_request_to_accept(
+    BillBlock::create_legacy_block_for_request_to_accept(
         id.clone(),
         previous,
         &BillRequestToAcceptBlockData {
@@ -90,7 +90,7 @@ fn request_to_accept_block(id: &BillId, previous: &BillBlock, timestamp: Timesta
 }
 
 fn offer_to_sell_block(id: &BillId, previous: &BillBlock, timestamp: Timestamp) -> BillBlock {
-    BillBlock::create_block_for_offer_to_sell(
+    BillBlock::create_legacy_block_for_offer_to_sell(
         id.clone(),
         previous,
         &BillOfferToSellBlockData {
@@ -123,7 +123,7 @@ fn offer_to_sell_block(id: &BillId, previous: &BillBlock, timestamp: Timestamp) 
 }
 
 fn sell_block(id: &BillId, previous: &BillBlock, timestamp: Timestamp) -> BillBlock {
-    BillBlock::create_block_for_sell(
+    BillBlock::create_legacy_block_for_sell(
         id.clone(),
         previous,
         &BillSellBlockData {
@@ -151,7 +151,7 @@ fn sell_block(id: &BillId, previous: &BillBlock, timestamp: Timestamp) -> BillBl
 }
 
 fn request_recourse_block(id: &BillId, previous: &BillBlock, timestamp: Timestamp) -> BillBlock {
-    BillBlock::create_block_for_request_recourse(
+    BillBlock::create_legacy_block_for_request_recourse(
         id.clone(),
         previous,
         &BillRequestRecourseBlockData {
@@ -185,7 +185,7 @@ fn request_recourse_block(id: &BillId, previous: &BillBlock, timestamp: Timestam
 }
 
 fn recourse_block(id: &BillId, previous: &BillBlock, timestamp: Timestamp) -> BillBlock {
-    BillBlock::create_block_for_recourse(
+    BillBlock::create_legacy_block_for_recourse(
         id.clone(),
         previous,
         &BillRecourseBlockData {

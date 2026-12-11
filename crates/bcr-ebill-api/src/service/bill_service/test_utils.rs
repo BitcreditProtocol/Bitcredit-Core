@@ -195,7 +195,7 @@ pub fn get_baseline_bill(bill_id: &BillId) -> BitcreditBill {
 
 pub fn get_genesis_chain(bill: Option<BitcreditBill>) -> BillBlockchain {
     let bill = bill.unwrap_or(get_baseline_bill(&bill_id_test()));
-    BillBlockchain::new(
+    BillBlockchain::new_legacy(
         &BillIssueBlockData::try_from_bill(
             bill,
             None,
@@ -488,7 +488,7 @@ pub fn request_to_recourse_block(
     ts: Option<Timestamp>,
 ) -> BillBlock {
     let timestamp = ts.unwrap_or(first_block.timestamp + 1);
-    BillBlock::create_block_for_request_recourse(
+    BillBlock::create_legacy_block_for_request_recourse(
         id.to_owned(),
         first_block,
         &BillRequestRecourseBlockData {
@@ -521,7 +521,7 @@ pub fn recourse_block(
     first_block: &BillBlock,
     recoursee: &BillIdentParticipant,
 ) -> BillBlock {
-    BillBlock::create_block_for_recourse(
+    BillBlock::create_legacy_block_for_recourse(
         id.to_owned(),
         first_block,
         &BillRecourseBlockData {
@@ -544,7 +544,7 @@ pub fn recourse_block(
 }
 
 pub fn reject_recourse_block(id: &BillId, first_block: &BillBlock) -> BillBlock {
-    BillBlock::create_block_for_reject_to_pay_recourse(
+    BillBlock::create_legacy_block_for_reject_to_pay_recourse(
         id.to_owned(),
         first_block,
         &BillRejectBlockData {
@@ -568,7 +568,7 @@ pub fn request_to_accept_block(
     ts: Option<Timestamp>,
 ) -> BillBlock {
     let timestamp = ts.unwrap_or(first_block.timestamp + 1);
-    BillBlock::create_block_for_request_to_accept(
+    BillBlock::create_legacy_block_for_request_to_accept(
         id.to_owned(),
         first_block,
         &BillRequestToAcceptBlockData {
@@ -590,7 +590,7 @@ pub fn request_to_accept_block(
 }
 
 pub fn reject_accept_block(id: &BillId, first_block: &BillBlock) -> BillBlock {
-    BillBlock::create_block_for_reject_to_accept(
+    BillBlock::create_legacy_block_for_reject_to_accept(
         id.to_owned(),
         first_block,
         &BillRejectBlockData {
@@ -615,7 +615,7 @@ pub fn offer_to_sell_block(
     ts: Option<Timestamp>,
 ) -> BillBlock {
     let timestamp = ts.unwrap_or(first_block.timestamp + 1);
-    BillBlock::create_block_for_offer_to_sell(
+    BillBlock::create_legacy_block_for_offer_to_sell(
         id.to_owned(),
         first_block,
         &BillOfferToSellBlockData {
@@ -642,7 +642,7 @@ pub fn offer_to_sell_block(
 }
 
 pub fn reject_buy_block(id: &BillId, first_block: &BillBlock) -> BillBlock {
-    BillBlock::create_block_for_reject_to_buy(
+    BillBlock::create_legacy_block_for_reject_to_buy(
         id.to_owned(),
         first_block,
         &BillRejectToBuyBlockData {
@@ -661,7 +661,7 @@ pub fn reject_buy_block(id: &BillId, first_block: &BillBlock) -> BillBlock {
 }
 
 pub fn sell_block(id: &BillId, first_block: &BillBlock, buyer: &BillIdentParticipant) -> BillBlock {
-    BillBlock::create_block_for_sell(
+    BillBlock::create_legacy_block_for_sell(
         id.to_owned(),
         first_block,
         &BillSellBlockData {
@@ -683,7 +683,7 @@ pub fn sell_block(id: &BillId, first_block: &BillBlock, buyer: &BillIdentPartici
 }
 
 pub fn accept_block(id: &BillId, first_block: &BillBlock) -> BillBlock {
-    BillBlock::create_block_for_accept(
+    BillBlock::create_legacy_block_for_accept(
         id.to_owned(),
         first_block,
         &BillAcceptBlockData {
@@ -707,7 +707,7 @@ pub fn request_to_pay_block(
     ts: Option<Timestamp>,
 ) -> BillBlock {
     let timestamp = ts.unwrap_or(first_block.timestamp + 1);
-    BillBlock::create_block_for_request_to_pay(
+    BillBlock::create_legacy_block_for_request_to_pay(
         id.to_owned(),
         first_block,
         &BillRequestToPayBlockData {
@@ -733,7 +733,7 @@ pub fn request_to_pay_block(
 }
 
 pub fn reject_to_pay_block(id: &BillId, first_block: &BillBlock) -> BillBlock {
-    BillBlock::create_block_for_reject_to_pay(
+    BillBlock::create_legacy_block_for_reject_to_pay(
         id.to_owned(),
         first_block,
         &BillRejectBlockData {

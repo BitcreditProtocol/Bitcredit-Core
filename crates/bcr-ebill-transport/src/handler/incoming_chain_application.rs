@@ -734,7 +734,7 @@ mod tests {
         let chain = get_genesis_chain(Some(get_baseline_bill(&bill_id)));
         let payer = BillIdentParticipant::new(get_baseline_identity().identity).unwrap();
         let ts = chain.get_latest_block().timestamp + 1000;
-        let block = BillBlock::create_block_for_request_to_accept(
+        let block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id,
             chain.get_latest_block(),
             &BillRequestToAcceptBlockData {

@@ -451,7 +451,7 @@ pub mod tests {
         let bill = empty_bitcredit_bill();
         let identity = get_baseline_identity();
 
-        let result = BillBlockchain::new(
+        let result = BillBlockchain::new_legacy(
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
                 .unwrap(),
             identity.1,
@@ -476,7 +476,7 @@ pub mod tests {
         bill.drawee = bill_identified_participant_only_node_id(identity.0.clone());
         let drawee_node_id = bill.drawee.node_id.clone();
 
-        let mut chain = BillBlockchain::new(
+        let mut chain = BillBlockchain::new_legacy(
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
                 .unwrap(),
             identity.1,
@@ -486,7 +486,7 @@ pub mod tests {
         )
         .unwrap();
         let last_block = chain.get_latest_block();
-        let accept_block = BillBlock::create_block_for_accept(
+        let accept_block = BillBlock::create_legacy_block_for_accept(
             bill_id.clone(),
             last_block,
             &BillAcceptBlockData {

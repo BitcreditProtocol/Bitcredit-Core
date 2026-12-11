@@ -36,4 +36,5 @@ tempfile = "3"
 nostr-sdk = { workspace = true, features = ["local-relay"] }
 rstest.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+bcr-ebill-core = { workspace = true, features = ["legacy-test-utils"] }
 

@@ -7,6 +7,13 @@ pub use bcr_common::ecash::CurrencyUnit;
 use bcr_common::ecash::DEFAULT_CURRENCY_UNIT;
 use bcr_common::rust_decimal::{Decimal, RoundingStrategy};
 
+pub fn supported_bill_currencies() -> [CurrencyUnit; 2] {
+    [
+        DEFAULT_CURRENCY_UNIT,
+        CurrencyUnit::new("usd").expect("valid unit"),
+    ]
+}
+
 /// Returns the amount in satoshis
 pub fn as_sat(amount: &Amount) -> Result<u64, ProtocolValidationError> {
     if amount.unit != DEFAULT_CURRENCY_UNIT {
@@ -63,7 +70,7 @@ pub fn checked_add_amounts(left: Amount, right: Amount) -> Result<Amount, Protoc
 /// Keep these semantics stable for V2 payloads, independently
 /// of additional currencies supported by bcr-common.
 fn bill_currency_decimals(unit: CurrencyUnit) -> Result<u32, ProtocolValidationError> {
-    if unit == DEFAULT_CURRENCY_UNIT || unit == CurrencyUnit::new("usd").expect("valid unit") {
+    if supported_bill_currencies().contains(&unit) {
         return unit
             .decimals()
             .ok_or(ProtocolValidationError::InvalidCurrency);

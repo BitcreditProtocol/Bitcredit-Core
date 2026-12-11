@@ -729,7 +729,7 @@ fn bill_constructors_preserve_legacy_wire_format() {
     let alice = fixture_keys(1);
     let bob = fixture_keys(2);
     let issue_data: BillIssueBlockData = original[0].block.get_decrypted_block(&keys).unwrap();
-    let issue = BillBlock::create_block_for_issue(
+    let issue = BillBlock::create_legacy_block_for_issue(
         original[0].block.bill_id.clone(),
         original[0].block.previous_hash.clone(),
         &issue_data,
@@ -748,7 +748,7 @@ fn bill_constructors_preserve_legacy_wire_format() {
     let decoded_issue: BillIssueBlockData = issue.get_decrypted_block(&keys).unwrap();
     assert_eq!(decoded_issue, issue_data);
     let accept_data: BillAcceptBlockData = original[1].block.get_decrypted_block(&keys).unwrap();
-    let accept = BillBlock::create_block_for_accept(
+    let accept = BillBlock::create_legacy_block_for_accept(
         issue.bill_id.clone(),
         &issue,
         &accept_data,

@@ -10,6 +10,7 @@ use crate::{
     util::validate_node_id_network,
 };
 use bcr_common::core::{BillId, NodeId};
+use bcr_ebill_core::protocol::blockchain::bill::payload_v2::BillIssueBlockDataV2;
 use bcr_ebill_core::protocol::blockchain::bill::{
     BillBlock, BillValidateActionData, BillValidationActionMode, ContactType,
 };
@@ -20,7 +21,6 @@ use bcr_ebill_core::protocol::{
         Blockchain,
         bill::{
             BillBlockchain, BillIssueData, BitcreditBill,
-            block::BillIssueBlockData,
             participant::{BillAnonParticipant, BillIdentParticipant, BillParticipant},
             validation::validate_bill_issue,
         },
@@ -238,7 +238,7 @@ impl BillService {
                 ProtocolValidationError::NoSignerIdentityProof.into(),
             ));
         };
-        let block_data = BillIssueBlockData::try_from_bill(
+        let block_data = BillIssueBlockDataV2::try_from_bill(
             bill.clone(),
             signing_keys.signatory_identity,
             data.timestamp,

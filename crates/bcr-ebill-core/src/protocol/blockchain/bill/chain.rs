@@ -585,7 +585,7 @@ impl BillBlockchain {
     /// Creates a new blockchain for the given bill, encrypting the metadata using the bill's public
     /// key
     pub fn new(
-        bill: &BillIssueBlockData,
+        bill: &BillIssueBlockDataV2,
         drawer_key_pair: BcrKeys,
         drawer_company_key_pair: Option<BcrKeys>,
         bill_keys: BcrKeys,
@@ -603,6 +603,29 @@ impl BillBlockchain {
             timestamp,
         )?;
 
+        Ok(Self {
+            blocks: vec![first_block],
+        })
+    }
+
+    #[cfg(any(test, feature = "legacy-test-utils"))]
+    pub fn new_legacy(
+        bill: &BillIssueBlockData,
+        drawer_key_pair: BcrKeys,
+        drawer_company_key_pair: Option<BcrKeys>,
+        bill_keys: BcrKeys,
+        timestamp: Timestamp,
+    ) -> Result<Self> {
+        let genesis_hash = Sha256Hash::from_bytes(bill.id.to_string().as_bytes());
+        let first_block = BillBlock::create_legacy_block_for_issue(
+            bill.id.clone(),
+            genesis_hash,
+            bill,
+            &drawer_key_pair,
+            drawer_company_key_pair.as_ref(),
+            &bill_keys,
+            timestamp,
+        )?;
         Ok(Self {
             blocks: vec![first_block],
         })
@@ -1567,7 +1590,7 @@ mod tests {
         let buyer = bill_participant_only_node_id(buyer_node_id);
         let seller = bill_participant_only_node_id(seller_node_id);
 
-        BillBlock::create_block_for_offer_to_sell(
+        BillBlock::create_legacy_block_for_offer_to_sell(
             bill_id_test(),
             previous_block,
             &BillOfferToSellBlockData {
@@ -1596,7 +1619,7 @@ mod tests {
         let bill = empty_bitcredit_bill();
         let identity = get_baseline_identity();
 
-        let chain = BillBlockchain::new(
+        let chain = BillBlockchain::new_legacy(
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
                 .unwrap(),
             identity.1,
@@ -1614,7 +1637,7 @@ mod tests {
         let bill = empty_bitcredit_bill();
         let identity = get_baseline_identity();
 
-        let mut chain = BillBlockchain::new(
+        let mut chain = BillBlockchain::new_legacy(
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
                 .unwrap(),
             identity.1,
@@ -1636,7 +1659,7 @@ mod tests {
         let bill = empty_bitcredit_bill();
         let identity = get_baseline_identity();
 
-        let mut chain = BillBlockchain::new(
+        let mut chain = BillBlockchain::new_legacy(
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
                 .unwrap(),
             identity.1,
@@ -1666,7 +1689,7 @@ mod tests {
         let bill = empty_bitcredit_bill();
         let identity = get_baseline_identity();
 
-        let mut chain = BillBlockchain::new(
+        let mut chain = BillBlockchain::new_legacy(
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
                 .unwrap(),
             identity.1,
@@ -1713,7 +1736,7 @@ mod tests {
             bitcoin::Network::Testnet,
         ));
 
-        let mut chain = BillBlockchain::new(
+        let mut chain = BillBlockchain::new_legacy(
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
                 .unwrap(),
             identity.1,
@@ -1752,7 +1775,7 @@ mod tests {
         let bill = empty_bitcredit_bill();
         let identity = get_baseline_identity();
 
-        let mut chain = BillBlockchain::new(
+        let mut chain = BillBlockchain::new_legacy(
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
                 .unwrap(),
             identity.1,
@@ -1780,7 +1803,7 @@ mod tests {
         let bill = empty_bitcredit_bill();
         let identity = get_baseline_identity();
 
-        let mut chain = BillBlockchain::new(
+        let mut chain = BillBlockchain::new_legacy(
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
                 .unwrap(),
             identity.1,
@@ -1813,7 +1836,7 @@ mod tests {
         let bill_id = bill.id.clone();
         let bill_keys = get_bill_keys();
         let identity = get_baseline_identity();
-        let mut chain = BillBlockchain::new(
+        let mut chain = BillBlockchain::new_legacy(
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
                 .unwrap(),
             identity.1.clone(),
@@ -1851,7 +1874,7 @@ mod tests {
             )
             .unwrap()
         );
-        let sell = BillBlock::create_block_for_sell(
+        let sell = BillBlock::create_legacy_block_for_sell(
             bill_id.clone(),
             &offer_to_sell,
             &BillSellBlockData {
@@ -1884,7 +1907,7 @@ mod tests {
             )
             .unwrap()
         );
-        let endorse = BillBlock::create_block_for_endorse(
+        let endorse = BillBlock::create_legacy_block_for_endorse(
             bill_id.clone(),
             &sell,
             &BillEndorseBlockData {
@@ -1918,7 +1941,7 @@ mod tests {
             )
             .unwrap()
         );
-        let mint = BillBlock::create_block_for_mint(
+        let mint = BillBlock::create_legacy_block_for_mint(
             bill_id.clone(),
             &endorse,
             &BillMintBlockData {
@@ -1952,7 +1975,7 @@ mod tests {
             )
             .unwrap()
         );
-        let recourse = BillBlock::create_block_for_recourse(
+        let recourse = BillBlock::create_legacy_block_for_recourse(
             bill_id.clone(),
             &mint,
             &BillRecourseBlockData {
@@ -2029,7 +2052,7 @@ mod tests {
         let bill_id = bill.id.clone();
         let bill_keys = get_bill_keys();
         let identity = get_baseline_identity();
-        let mut chain = BillBlockchain::new(
+        let mut chain = BillBlockchain::new_legacy(
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
                 .unwrap(),
             identity.1.clone(),
@@ -2047,7 +2070,7 @@ mod tests {
             bitcoin::Network::Testnet,
         ));
 
-        let mint = BillBlock::create_block_for_mint(
+        let mint = BillBlock::create_legacy_block_for_mint(
             bill_id.clone(),
             chain.get_latest_block(),
             &BillMintBlockData {
@@ -2071,7 +2094,7 @@ mod tests {
         // mint last endorse block
         assert_eq!(him.map(|h| h.node_id()), Some(other_party.node_id.clone()));
 
-        let endorse = BillBlock::create_block_for_endorse(
+        let endorse = BillBlock::create_legacy_block_for_endorse(
             bill_id.clone(),
             chain.get_latest_block(),
             &BillEndorseBlockData {
@@ -2101,7 +2124,7 @@ mod tests {
         let bill_id = bill.id.clone();
         let bill_keys = get_bill_keys();
         let identity = get_baseline_identity();
-        let mut chain = BillBlockchain::new(
+        let mut chain = BillBlockchain::new_legacy(
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
                 .unwrap(),
             identity.1.clone(),
@@ -2120,7 +2143,7 @@ mod tests {
             bitcoin::Network::Testnet,
         ));
 
-        let endorse = BillBlock::create_block_for_endorse(
+        let endorse = BillBlock::create_legacy_block_for_endorse(
             bill_id.clone(),
             chain.get_latest_block(),
             &BillEndorseBlockData {

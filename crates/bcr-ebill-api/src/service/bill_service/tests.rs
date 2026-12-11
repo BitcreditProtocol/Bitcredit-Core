@@ -51,6 +51,7 @@ use bcr_ebill_core::{
                     BillSignatoryBlockData,
                 },
                 participant::{BillAnonParticipant, BillIdentParticipant, BillParticipant},
+                payload_v2::BillEndorseBlockDataV2,
             },
         },
         constants::{
@@ -1132,7 +1133,7 @@ async fn get_bills_req_to_pay() {
         .returning(move |_| {
             let now = Timestamp::now();
             let mut chain = get_genesis_chain(Some(bill.clone()));
-            let req_to_pay_block = BillBlock::create_block_for_request_to_pay(
+            let req_to_pay_block = BillBlock::create_legacy_block_for_request_to_pay(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestToPayBlockData {
@@ -3309,7 +3310,7 @@ async fn sell_bitcredit_bill_baseline() {
         .expect_get_chain()
         .returning(move |_| {
             let mut chain = get_genesis_chain(Some(bill.clone()));
-            let offer_to_sell = BillBlock::create_block_for_offer_to_sell(
+            let offer_to_sell = BillBlock::create_legacy_block_for_offer_to_sell(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillOfferToSellBlockData {
@@ -3383,7 +3384,7 @@ async fn sell_bitcredit_bill_anon_baseline() {
         .expect_get_chain()
         .returning(move |_| {
             let mut chain = get_genesis_chain(Some(bill.clone()));
-            let offer_to_sell = BillBlock::create_block_for_offer_to_sell(
+            let offer_to_sell = BillBlock::create_legacy_block_for_offer_to_sell(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillOfferToSellBlockData {
@@ -3456,7 +3457,7 @@ async fn sell_bitcredit_bill_fails_if_sell_data_is_invalid() {
         .expect_get_chain()
         .returning(move |_| {
             let mut chain = get_genesis_chain(Some(bill.clone()));
-            let offer_to_sell = BillBlock::create_block_for_offer_to_sell(
+            let offer_to_sell = BillBlock::create_legacy_block_for_offer_to_sell(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillOfferToSellBlockData {
@@ -3816,7 +3817,7 @@ async fn endorse_bitcredit_bill_anon_company_and_back() {
             let mut chain = get_genesis_chain(Some(bill.clone()));
 
             // add endorse block from payee to endorsee
-            let endorse_block = BillBlock::create_block_for_endorse(
+            let endorse_block = BillBlock::create_legacy_block_for_endorse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillEndorseBlockData {
@@ -3879,7 +3880,7 @@ async fn endorse_bitcredit_bill_anon_company_and_back() {
     assert!(res.as_ref().unwrap().blocks().len() == 3);
     assert!(res.as_ref().unwrap().blocks()[1].op_code == BillOpCode::Endorse);
     assert!(res.as_ref().unwrap().blocks()[2].op_code == BillOpCode::Endorse);
-    let last_endorse_data: BillEndorseBlockData = res
+    let last_endorse_data: BillEndorseBlockDataV2 = res
         .unwrap()
         .blocks()
         .get(2)
@@ -4451,7 +4452,7 @@ async fn get_endorsements_multi_with_anon() {
             let mut chain = get_genesis_chain(Some(bill.clone()));
 
             // add endorse block from payee to endorsee
-            let endorse_block = BillBlock::create_block_for_endorse(
+            let endorse_block = BillBlock::create_legacy_block_for_endorse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillEndorseBlockData {
@@ -4476,7 +4477,7 @@ async fn get_endorsements_multi_with_anon() {
             assert!(chain.try_add_block(endorse_block));
 
             // add offer to sell block from endorsee to sell endorsee
-            let offer_to_sell_block = BillBlock::create_block_for_offer_to_sell(
+            let offer_to_sell_block = BillBlock::create_legacy_block_for_offer_to_sell(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillOfferToSellBlockData {
@@ -4502,7 +4503,7 @@ async fn get_endorsements_multi_with_anon() {
             assert!(chain.try_add_block(offer_to_sell_block));
 
             // add sell block from endorsee to sell endorsee
-            let sell_block = BillBlock::create_block_for_sell(
+            let sell_block = BillBlock::create_legacy_block_for_sell(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillSellBlockData {
@@ -4523,7 +4524,7 @@ async fn get_endorsements_multi_with_anon() {
             assert!(chain.try_add_block(sell_block));
 
             // add mint block from sell endorsee to mint endorsee
-            let mint_block = BillBlock::create_block_for_mint(
+            let mint_block = BillBlock::create_legacy_block_for_mint(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillMintBlockData {
@@ -4617,7 +4618,7 @@ async fn get_endorsements_multi() {
             let mut chain = get_genesis_chain(Some(bill.clone()));
 
             // add endorse block from payee to endorsee
-            let endorse_block = BillBlock::create_block_for_endorse(
+            let endorse_block = BillBlock::create_legacy_block_for_endorse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillEndorseBlockData {
@@ -4642,7 +4643,7 @@ async fn get_endorsements_multi() {
             assert!(chain.try_add_block(endorse_block));
 
             // add offer to sell block from endorsee to sell endorsee
-            let offer_to_sell_block = BillBlock::create_block_for_offer_to_sell(
+            let offer_to_sell_block = BillBlock::create_legacy_block_for_offer_to_sell(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillOfferToSellBlockData {
@@ -4667,7 +4668,7 @@ async fn get_endorsements_multi() {
             .unwrap();
             assert!(chain.try_add_block(offer_to_sell_block));
             // add sell block from endorsee to sell endorsee
-            let sell_block = BillBlock::create_block_for_sell(
+            let sell_block = BillBlock::create_legacy_block_for_sell(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillSellBlockData {
@@ -4688,7 +4689,7 @@ async fn get_endorsements_multi() {
             assert!(chain.try_add_block(sell_block));
 
             // add mint block from sell endorsee to mint endorsee
-            let mint_block = BillBlock::create_block_for_mint(
+            let mint_block = BillBlock::create_legacy_block_for_mint(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillMintBlockData {
@@ -4861,7 +4862,7 @@ async fn get_past_endorsees_multi_with_anon() {
             let mut chain = get_genesis_chain(Some(bill.clone()));
 
             // add endorse block from payee to endorsee
-            let endorse_block = BillBlock::create_block_for_endorse(
+            let endorse_block = BillBlock::create_legacy_block_for_endorse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillEndorseBlockData {
@@ -4886,7 +4887,7 @@ async fn get_past_endorsees_multi_with_anon() {
             assert!(chain.try_add_block(endorse_block));
 
             // add sell block from endorsee to sell endorsee
-            let sell_block = BillBlock::create_block_for_sell(
+            let sell_block = BillBlock::create_legacy_block_for_sell(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillSellBlockData {
@@ -4907,7 +4908,7 @@ async fn get_past_endorsees_multi_with_anon() {
             assert!(chain.try_add_block(sell_block));
 
             // add mint block from sell endorsee to mint endorsee
-            let mint_block = BillBlock::create_block_for_mint(
+            let mint_block = BillBlock::create_legacy_block_for_mint(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillMintBlockData {
@@ -4929,7 +4930,7 @@ async fn get_past_endorsees_multi_with_anon() {
             assert!(chain.try_add_block(mint_block));
 
             // add endorse block back to endorsee
-            let endorse_block_back = BillBlock::create_block_for_endorse(
+            let endorse_block_back = BillBlock::create_legacy_block_for_endorse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillEndorseBlockData {
@@ -4950,7 +4951,7 @@ async fn get_past_endorsees_multi_with_anon() {
             assert!(chain.try_add_block(endorse_block_back));
 
             // add endorse block back to payee (caller)
-            let endorse_block_last = BillBlock::create_block_for_endorse(
+            let endorse_block_last = BillBlock::create_legacy_block_for_endorse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillEndorseBlockData {
@@ -5100,7 +5101,7 @@ async fn get_past_endorsees_multi() {
             let mut chain = get_genesis_chain(Some(bill.clone()));
 
             // add endorse block from payee to endorsee
-            let endorse_block = BillBlock::create_block_for_endorse(
+            let endorse_block = BillBlock::create_legacy_block_for_endorse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillEndorseBlockData {
@@ -5125,7 +5126,7 @@ async fn get_past_endorsees_multi() {
             assert!(chain.try_add_block(endorse_block));
 
             // add sell block from endorsee to sell endorsee
-            let sell_block = BillBlock::create_block_for_sell(
+            let sell_block = BillBlock::create_legacy_block_for_sell(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillSellBlockData {
@@ -5146,7 +5147,7 @@ async fn get_past_endorsees_multi() {
             assert!(chain.try_add_block(sell_block));
 
             // add mint block from sell endorsee to mint endorsee
-            let mint_block = BillBlock::create_block_for_mint(
+            let mint_block = BillBlock::create_legacy_block_for_mint(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillMintBlockData {
@@ -5168,7 +5169,7 @@ async fn get_past_endorsees_multi() {
             assert!(chain.try_add_block(mint_block));
 
             // add endorse block back to endorsee
-            let endorse_block_back = BillBlock::create_block_for_endorse(
+            let endorse_block_back = BillBlock::create_legacy_block_for_endorse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillEndorseBlockData {
@@ -5189,7 +5190,7 @@ async fn get_past_endorsees_multi() {
             assert!(chain.try_add_block(endorse_block_back));
 
             // add endorse block back to payee (caller)
-            let endorse_block_last = BillBlock::create_block_for_endorse(
+            let endorse_block_last = BillBlock::create_legacy_block_for_endorse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillEndorseBlockData {
@@ -5526,7 +5527,7 @@ async fn reject_acceptance_baseline() {
             let mut chain = get_genesis_chain(Some(bill.clone()));
 
             // add req to accept block
-            let req_to_accept = BillBlock::create_block_for_request_to_accept(
+            let req_to_accept = BillBlock::create_legacy_block_for_request_to_accept(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestToAcceptBlockData {
@@ -5589,7 +5590,7 @@ async fn reject_acceptance_fails_for_anon() {
             let mut chain = get_genesis_chain(Some(bill.clone()));
 
             // add req to accept block
-            let req_to_accept = BillBlock::create_block_for_request_to_accept(
+            let req_to_accept = BillBlock::create_legacy_block_for_request_to_accept(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestToAcceptBlockData {
@@ -5739,7 +5740,7 @@ async fn reject_payment() {
             let mut chain = get_genesis_chain(Some(bill.clone()));
 
             // add req to pay
-            let req_to_pay = BillBlock::create_block_for_request_to_pay(
+            let req_to_pay = BillBlock::create_legacy_block_for_request_to_pay(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestToPayBlockData {
@@ -5805,7 +5806,7 @@ async fn reject_payment_fails_for_anon() {
             let mut chain = get_genesis_chain(Some(bill.clone()));
 
             // add req to pay
-            let req_to_pay = BillBlock::create_block_for_request_to_pay(
+            let req_to_pay = BillBlock::create_legacy_block_for_request_to_pay(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestToPayBlockData {
@@ -5864,7 +5865,7 @@ async fn reject_recourse() {
             let mut chain = get_genesis_chain(Some(bill.clone()));
 
             // add req to pay
-            let req_to_pay = BillBlock::create_block_for_request_recourse(
+            let req_to_pay = BillBlock::create_legacy_block_for_request_recourse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestRecourseBlockData {
@@ -5936,7 +5937,7 @@ async fn reject_recourse_fails_for_anon() {
             let mut chain = get_genesis_chain(Some(bill.clone()));
 
             // add req to pay
-            let req_to_pay = BillBlock::create_block_for_request_recourse(
+            let req_to_pay = BillBlock::create_legacy_block_for_request_recourse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestRecourseBlockData {
@@ -6029,7 +6030,7 @@ async fn check_bills_in_recourse_payment_baseline() {
         .returning(move |_| {
             let now = Timestamp::now() - 10; // to avoid race with called code
             let mut chain = get_genesis_chain(Some(bill.clone()));
-            let req_to_recourse = BillBlock::create_block_for_request_recourse(
+            let req_to_recourse = BillBlock::create_legacy_block_for_request_recourse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestRecourseBlockData {
@@ -6116,7 +6117,7 @@ async fn check_bills_in_recourse_payment_company_is_recourser() {
         .returning(move |_| {
             let now = Timestamp::now() - 10; // to avoid race with called code
             let mut chain = get_genesis_chain(Some(bill.clone()));
-            let req_to_recourse = BillBlock::create_block_for_request_recourse(
+            let req_to_recourse = BillBlock::create_legacy_block_for_request_recourse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestRecourseBlockData {
@@ -6183,7 +6184,7 @@ async fn request_recourse_accept_baseline() {
         .expect_get_chain()
         .returning(move |_| {
             let mut chain = get_genesis_chain(Some(bill.clone()));
-            let endorse_block = BillBlock::create_block_for_endorse(
+            let endorse_block = BillBlock::create_legacy_block_for_endorse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillEndorseBlockData {
@@ -6201,7 +6202,7 @@ async fn request_recourse_accept_baseline() {
             )
             .unwrap();
             chain.try_add_block(endorse_block);
-            let req_to_accept = BillBlock::create_block_for_request_to_accept(
+            let req_to_accept = BillBlock::create_legacy_block_for_request_to_accept(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestToAcceptBlockData {
@@ -6219,7 +6220,7 @@ async fn request_recourse_accept_baseline() {
             )
             .unwrap();
             chain.try_add_block(req_to_accept);
-            let reject_accept = BillBlock::create_block_for_reject_to_accept(
+            let reject_accept = BillBlock::create_legacy_block_for_reject_to_accept(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRejectBlockData {
@@ -6289,7 +6290,7 @@ async fn request_recourse_works_for_anon() {
         .expect_get_chain()
         .returning(move |_| {
             let mut chain = get_genesis_chain(Some(bill.clone()));
-            let endorse_block = BillBlock::create_block_for_endorse(
+            let endorse_block = BillBlock::create_legacy_block_for_endorse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillEndorseBlockData {
@@ -6307,7 +6308,7 @@ async fn request_recourse_works_for_anon() {
             )
             .unwrap();
             chain.try_add_block(endorse_block);
-            let req_to_pay = BillBlock::create_block_for_request_to_pay(
+            let req_to_pay = BillBlock::create_legacy_block_for_request_to_pay(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestToPayBlockData {
@@ -6329,7 +6330,7 @@ async fn request_recourse_works_for_anon() {
             )
             .unwrap();
             chain.try_add_block(req_to_pay);
-            let reject_pay = BillBlock::create_block_for_reject_to_pay(
+            let reject_pay = BillBlock::create_legacy_block_for_reject_to_pay(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRejectBlockData {
@@ -6394,7 +6395,7 @@ async fn request_recourse_payment_baseline() {
         .expect_get_chain()
         .returning(move |_| {
             let mut chain = get_genesis_chain(Some(bill.clone()));
-            let endorse_block = BillBlock::create_block_for_endorse(
+            let endorse_block = BillBlock::create_legacy_block_for_endorse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillEndorseBlockData {
@@ -6412,7 +6413,7 @@ async fn request_recourse_payment_baseline() {
             )
             .unwrap();
             chain.try_add_block(endorse_block);
-            let req_to_pay = BillBlock::create_block_for_request_to_pay(
+            let req_to_pay = BillBlock::create_legacy_block_for_request_to_pay(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestToPayBlockData {
@@ -6434,7 +6435,7 @@ async fn request_recourse_payment_baseline() {
             )
             .unwrap();
             chain.try_add_block(req_to_pay);
-            let reject_pay = BillBlock::create_block_for_reject_to_pay(
+            let reject_pay = BillBlock::create_legacy_block_for_reject_to_pay(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRejectBlockData {
@@ -6505,7 +6506,7 @@ async fn recourse_bitcredit_bill_baseline() {
         .expect_get_chain()
         .returning(move |_| {
             let mut chain = get_genesis_chain(Some(bill.clone()));
-            let req_to_recourse = BillBlock::create_block_for_request_recourse(
+            let req_to_recourse = BillBlock::create_legacy_block_for_request_recourse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestRecourseBlockData {
@@ -6581,7 +6582,7 @@ async fn recourse_bitcredit_bill_works_for_anon() {
         .expect_get_chain()
         .returning(move |_| {
             let mut chain = get_genesis_chain(Some(bill.clone()));
-            let req_to_recourse = BillBlock::create_block_for_request_recourse(
+            let req_to_recourse = BillBlock::create_legacy_block_for_request_recourse(
                 bill_id_test(),
                 chain.get_latest_block(),
                 &BillRequestRecourseBlockData {

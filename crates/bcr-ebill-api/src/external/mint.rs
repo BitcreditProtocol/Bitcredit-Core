@@ -317,10 +317,9 @@ impl MintClientApi for MintClient {
             log::error!("Error parsing keyset id {keyset_id} for {mint_url}: {e}");
             Error::InvalidKeySetId
         })?;
-        #[allow(deprecated)]
         let keyset = self
             .client(mint_url)?
-            .keys_v1(keyset_id_parsed)
+            .keys(keyset_id_parsed)
             .await
             .map_err(|e| {
                 log::error!("Error getting keyset info at mint {mint_url}: {e}");

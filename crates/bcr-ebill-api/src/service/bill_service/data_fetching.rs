@@ -1542,7 +1542,7 @@ pub mod tests {
 
         let latest_block = chain.get_latest_block();
         // add req to accept block
-        let req_to_accept = BillBlock::create_block_for_request_to_accept(
+        let req_to_accept = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id_test(),
             &latest_block.clone(),
             &BillRequestToAcceptBlockData {
@@ -1617,7 +1617,7 @@ pub mod tests {
 
         let latest_block = chain.get_latest_block();
         // add reject to accept block
-        let reject_accept = BillBlock::create_block_for_reject_to_accept(
+        let reject_accept = BillBlock::create_legacy_block_for_reject_to_accept(
             bill_id_test(),
             latest_block,
             &BillRejectBlockData {

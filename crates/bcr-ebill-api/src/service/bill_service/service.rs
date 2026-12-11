@@ -44,7 +44,6 @@ use bcr_ebill_core::protocol::blockchain::{Blockchain, identity::IdentityType};
 use bcr_ebill_core::protocol::crypto::{self, BcrKeys};
 use bcr_ebill_core::protocol::event::{ActionType, BillChainEvent, BillEventType};
 use bcr_ebill_core::protocol::mint::{MintRequest, MintRequestState, MintRequestStatus};
-use bcr_ebill_core::protocol::money::as_sat;
 use bcr_ebill_core::protocol::money::{
     Amount, CurrencyUnit, checked_add_amounts, validate_bill_currency,
 };
@@ -1745,8 +1744,6 @@ impl BillServiceApi for BillService {
         let bill = self
             .get_last_version_bill(&blockchain, &bill_keys, &identity, &contacts)
             .await?;
-        // TODO(fiat): The current external Mint integration is SAT-only
-        as_sat(&bill.amount)?;
         let is_paid = self.store.is_paid(bill_id).await?;
 
         let mint_anon_participant = self.get_participant_for_mint(mint_node_id, &identity).await;
@@ -1979,8 +1976,6 @@ impl BillServiceApi for BillService {
                 let discounted_amount = offer.discounted_amount;
                 validate_mint_amount(&face_amount, &discounted_amount)?;
 
-                // Temporary restriction until production V2 writing and the new external Mint integration are enabled
-                as_sat(&face_amount)?;
                 // accept the offer
                 self.mint_client
                     .resolve_quote_for_mint(

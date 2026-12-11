@@ -2,7 +2,7 @@
 //! Payload versions describe immutable wire representations
 //! Decoding may migrate historical representations into the current application model
 
-use super::block_data::{BlockDataEncoding, LEGACY_PAYLOAD_VERSION};
+use super::block_data::BlockDataEncoding;
 use super::{Error, Result};
 
 /// Codec for an operation-specific blockchain payload
@@ -52,12 +52,14 @@ pub(super) fn encode_payload_for_write<T: BlockPayloadCodec>(
     Ok((encoding, bytes))
 }
 
-/// Never write a newer payload using legacy encoding
+/// Newly authored blocks always use the versioned encrypted block data envelope
 fn block_data_encoding_for_write(version: u16) -> Result<BlockDataEncoding> {
-    if version != LEGACY_PAYLOAD_VERSION {
+    if version == 0 {
         return Err(Error::BlockInvalid);
     }
-    Ok(BlockDataEncoding::Legacy)
+    Ok(BlockDataEncoding::Versioned {
+        payload_version: version,
+    })
 }
 
 pub(super) fn payload_to_json_value<T: BlockPayloadCodec + serde::Serialize>(
@@ -73,6 +75,27 @@ pub(super) fn payload_to_json_value<T: BlockPayloadCodec + serde::Serialize>(
 /// `v1` uses the unchanged legacy Borsh representation
 /// `custom` refers to a manually implemented, versioned codec
 macro_rules! register_payload_codecs {
+    (
+        $opcode:ty;
+        $(
+            upcast $legacy:ty => $current:ty => $($op:path)|+
+        ),+ $(,)?
+    ) => {
+        $(
+            $crate::protocol::blockchain::payload::register_payload_codecs!(
+                @impl v1, $opcode, $legacy, $($op)|+
+            );
+        )+
+
+        $crate::protocol::blockchain::payload::register_payload_codecs! {
+            $opcode;
+
+            $(
+                custom $current => $($op)|+
+            ),+
+        }
+    };
+
     (
         $opcode:ty;
         $(

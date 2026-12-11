@@ -50,7 +50,7 @@ class _HarnessPageState extends State<HarnessPage> {
         _activeEnvironment.spec.defaultMintNodeId;
   }
 
-  final _currency = TextEditingController(text: 'SAT');
+  final _currency = TextEditingController(text: 'usd');
   final _generalSearch = TextEditingController();
 
   final _filePath = TextEditingController();
@@ -978,7 +978,7 @@ class _HarnessPageState extends State<HarnessPage> {
         await bill_api.requestToPay(
           requestToPayBillPayload: bill_data.RequestToPayBitcreditBillPayload(
             billId: _required(_billId, 'Bill ID'),
-            exchangeRate: money_data.ExchangeRateFfi(rate: '1.0', base: _currency.text.trim(), quote: _currency.text.trim()),
+            exchangeRate: money_data.ExchangeRateFfi(rate: '2150.0', base: _currency.text.trim(), quote: 'sat'),
             paymentDeadline: _deadline(),
           ),
         );
@@ -1444,7 +1444,7 @@ class _HarnessPageState extends State<HarnessPage> {
       maturityDate: maturityDate,
       payee: type == BigInt.zero ? counterparty : identity.nodeId,
       drawee: type == BigInt.zero ? identity.nodeId : counterparty,
-      amount: money_data.AmountFfi(amount: BigInt.parse(_required(_billSum, 'Bill sum')), unit: 'sat'),
+      amount: money_data.AmountFfi(amount: BigInt.parse(_required(_billSum, 'Bill sum')), unit: 'usd'),
       countryOfPayment: 'GB',
       cityOfPayment: 'London',
       fileUploadIds: _fileUploadId.text.trim().isEmpty ? const [] : [_fileUploadId.text.trim()],

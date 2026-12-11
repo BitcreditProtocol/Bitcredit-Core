@@ -36,8 +36,8 @@ use super::payload_v2::{
 use crate::protocol::blockchain::BlockPayloadCodec;
 use crate::protocol::blockchain::BlockchainType;
 use crate::protocol::blockchain::block_data::{
-    EncryptedBlockData, decode_block_data, decrypt_supported_block_data, encode_block_data,
-    try_validate_block_plaintext_hash,
+    BlockDataEncoding, EncryptedBlockData, decode_block_data, decrypt_supported_block_data,
+    encode_block_data, try_validate_block_plaintext_hash,
 };
 use crate::protocol::blockchain::payload::{
     decode_payload, encode_payload_for_write, register_payload_codecs,
@@ -136,6 +136,7 @@ impl Validate for BillIssueBlockData {
     }
 }
 
+#[cfg(any(test, feature = "legacy-test-utils"))]
 impl BillIssueBlockData {
     pub fn try_from_bill(
         value: BitcreditBill,
@@ -375,42 +376,42 @@ impl Validate for BillRecourseBlockData {
 register_payload_codecs! {
     BillOpCode;
 
-    v1 BillIssueBlockData =>
+    upcast BillIssueBlockData => BillIssueBlockDataV2 =>
         BillOpCode::Issue,
 
-    v1 BillAcceptBlockData =>
+    upcast BillAcceptBlockData => BillAcceptBlockDataV2 =>
         BillOpCode::Accept,
 
-    v1 BillEndorseBlockData =>
+    upcast BillEndorseBlockData => BillEndorseBlockDataV2 =>
         BillOpCode::Endorse,
 
-    v1 BillRequestToAcceptBlockData =>
+    upcast BillRequestToAcceptBlockData => BillRequestToAcceptBlockDataV2 =>
         BillOpCode::RequestToAccept,
 
-    v1 BillRequestToPayBlockData =>
+    upcast BillRequestToPayBlockData => BillRequestToPayBlockDataV2 =>
         BillOpCode::RequestToPay,
 
-    v1 BillOfferToSellBlockData =>
+    upcast BillOfferToSellBlockData => BillOfferToSellBlockDataV2 =>
         BillOpCode::OfferToSell,
 
-    v1 BillSellBlockData =>
+    upcast BillSellBlockData => BillSellBlockDataV2 =>
         BillOpCode::Sell,
 
-    v1 BillMintBlockData =>
+    upcast BillMintBlockData => BillMintBlockDataV2 =>
         BillOpCode::Mint,
 
-    v1 BillRejectBlockData =>
+    upcast BillRejectBlockData => BillRejectBlockDataV2 =>
         BillOpCode::RejectToAccept
         | BillOpCode::RejectToPay
         | BillOpCode::RejectToPayRecourse,
 
-    v1 BillRejectToBuyBlockData =>
+    upcast BillRejectToBuyBlockData => BillRejectToBuyBlockDataV2 =>
         BillOpCode::RejectToBuy,
 
-    v1 BillRequestRecourseBlockData =>
+    upcast BillRequestRecourseBlockData => BillRequestRecourseBlockDataV2 =>
         BillOpCode::RequestRecourse,
 
-    v1 BillRecourseBlockData =>
+    upcast BillRecourseBlockData => BillRecourseBlockDataV2 =>
         BillOpCode::Recourse,
 }
 
@@ -626,6 +627,81 @@ impl Block for BillBlock {
     }
 }
 
+// constructors for all block types except issue so we don't have to implement them for each version
+macro_rules! bill_continuation_writers {
+    (
+        $name:ident,
+        $legacy_name:ident,
+        $current:ty,
+        $legacy:ty,
+        $op:path
+        $(, $recipient:ident)?
+    ) => {
+        pub fn $name(
+            bill_id: BillId,
+            previous_block: &Self,
+            data: &$current,
+            identity_keys: &BcrKeys,
+            company_keys: Option<&BcrKeys>,
+            bill_keys: &BcrKeys,
+            timestamp: Timestamp,
+        ) -> Result<Self> {
+            let encoded =
+                encode_payload_for_write(&$op, data)?;
+
+            Self::encrypt_data_create_block_and_validate(
+                bill_id,
+                previous_block,
+                encoded,
+                identity_keys,
+                company_keys,
+                bill_keys,
+                bill_continuation_writers!(
+                    @recipient data $(, $recipient)?
+                ),
+                timestamp,
+                $op,
+            )
+        }
+
+        #[cfg(any(test, feature = "legacy-test-utils"))]
+        pub fn $legacy_name(
+            bill_id: BillId,
+            previous_block: &Self,
+            data: &$legacy,
+            identity_keys: &BcrKeys,
+            company_keys: Option<&BcrKeys>,
+            bill_keys: &BcrKeys,
+            timestamp: Timestamp,
+        ) -> Result<Self> {
+            let encoded =
+                encode_legacy_bill_fixture(&$op, data)?;
+
+            Self::encrypt_data_create_block_and_validate(
+                bill_id,
+                previous_block,
+                encoded,
+                identity_keys,
+                company_keys,
+                bill_keys,
+                bill_continuation_writers!(
+                    @recipient data $(, $recipient)?
+                ),
+                timestamp,
+                $op,
+            )
+        }
+    };
+
+    (@recipient $data:ident) => {
+        None
+    };
+
+    (@recipient $data:ident, $recipient:ident) => {
+        Some($data.$recipient.node_id().pub_key())
+    };
+}
+
 impl BillBlock {
     /// Create a new block and sign it with an aggregated key, combining the identity key of the
     /// signer, and the company key if it exists and the bill key
@@ -679,13 +755,34 @@ impl BillBlock {
     pub fn create_block_for_issue(
         bill_id: BillId,
         genesis_hash: Sha256Hash,
-        bill: &BillIssueBlockData,
+        bill: &BillIssueBlockDataV2,
         drawer_keys: &BcrKeys,
         drawer_company_keys: Option<&BcrKeys>,
         bill_keys: &BcrKeys,
         timestamp: Timestamp,
     ) -> Result<Self> {
-        let (encoding, issue_data_bytes) = encode_payload_for_write(&BillOpCode::Issue, bill)?;
+        let encoded = encode_payload_for_write(&BillOpCode::Issue, bill)?;
+        Self::create_issue_from_encoded_payload(
+            bill_id,
+            genesis_hash,
+            encoded,
+            drawer_keys,
+            drawer_company_keys,
+            bill_keys,
+            timestamp,
+        )
+    }
+
+    fn create_issue_from_encoded_payload(
+        bill_id: BillId,
+        genesis_hash: Sha256Hash,
+        encoded: (BlockDataEncoding, Vec<u8>),
+        drawer_keys: &BcrKeys,
+        drawer_company_keys: Option<&BcrKeys>,
+        bill_keys: &BcrKeys,
+        timestamp: Timestamp,
+    ) -> Result<Self> {
+        let (encoding, issue_data_bytes) = encoded;
         let plaintext_hash = Sha256Hash::from_bytes(&issue_data_bytes);
 
         let key_bytes = to_vec(&bill_keys.get_private_key_string())?;
@@ -721,309 +818,139 @@ impl BillBlock {
         )
     }
 
-    pub fn create_block_for_reject_to_accept(
+    #[cfg(any(test, feature = "legacy-test-utils"))]
+    pub fn create_legacy_block_for_issue(
         bill_id: BillId,
-        previous_block: &Self,
-        data: &BillRejectBlockData,
-        identity_keys: &BcrKeys,
-        company_keys: Option<&BcrKeys>,
+        genesis_hash: Sha256Hash,
+        bill: &BillIssueBlockData,
+        drawer_keys: &BcrKeys,
+        drawer_company_keys: Option<&BcrKeys>,
         bill_keys: &BcrKeys,
         timestamp: Timestamp,
     ) -> Result<Self> {
-        let block = Self::encrypt_data_create_block_and_validate(
+        let encoded = encode_legacy_bill_fixture(&BillOpCode::Issue, bill)?;
+        Self::create_issue_from_encoded_payload(
             bill_id,
-            previous_block,
-            data,
-            identity_keys,
-            company_keys,
+            genesis_hash,
+            encoded,
+            drawer_keys,
+            drawer_company_keys,
             bill_keys,
-            None,
             timestamp,
-            BillOpCode::RejectToAccept,
-        )?;
-        Ok(block)
+        )
     }
 
-    pub fn create_block_for_reject_to_pay(
-        bill_id: BillId,
-        previous_block: &Self,
-        data: &BillRejectBlockData,
-        identity_keys: &BcrKeys,
-        company_keys: Option<&BcrKeys>,
-        bill_keys: &BcrKeys,
-        timestamp: Timestamp,
-    ) -> Result<Self> {
-        let block = Self::encrypt_data_create_block_and_validate(
-            bill_id,
-            previous_block,
-            data,
-            identity_keys,
-            company_keys,
-            bill_keys,
-            None,
-            timestamp,
-            BillOpCode::RejectToPay,
-        )?;
-        Ok(block)
-    }
+    bill_continuation_writers!(
+        create_block_for_accept,
+        create_legacy_block_for_accept,
+        BillAcceptBlockDataV2,
+        BillAcceptBlockData,
+        BillOpCode::Accept
+    );
 
-    pub fn create_block_for_reject_to_buy(
-        bill_id: BillId,
-        previous_block: &Self,
-        data: &BillRejectToBuyBlockData,
-        identity_keys: &BcrKeys,
-        company_keys: Option<&BcrKeys>,
-        bill_keys: &BcrKeys,
-        timestamp: Timestamp,
-    ) -> Result<Self> {
-        let block = Self::encrypt_data_create_block_and_validate(
-            bill_id,
-            previous_block,
-            data,
-            identity_keys,
-            company_keys,
-            bill_keys,
-            None,
-            timestamp,
-            BillOpCode::RejectToBuy,
-        )?;
-        Ok(block)
-    }
+    bill_continuation_writers!(
+        create_block_for_request_to_accept,
+        create_legacy_block_for_request_to_accept,
+        BillRequestToAcceptBlockDataV2,
+        BillRequestToAcceptBlockData,
+        BillOpCode::RequestToAccept
+    );
 
-    pub fn create_block_for_reject_to_pay_recourse(
-        bill_id: BillId,
-        previous_block: &Self,
-        data: &BillRejectBlockData,
-        identity_keys: &BcrKeys,
-        company_keys: Option<&BcrKeys>,
-        bill_keys: &BcrKeys,
-        timestamp: Timestamp,
-    ) -> Result<Self> {
-        let block = Self::encrypt_data_create_block_and_validate(
-            bill_id,
-            previous_block,
-            data,
-            identity_keys,
-            company_keys,
-            bill_keys,
-            None,
-            timestamp,
-            BillOpCode::RejectToPayRecourse,
-        )?;
-        Ok(block)
-    }
+    bill_continuation_writers!(
+        create_block_for_request_to_pay,
+        create_legacy_block_for_request_to_pay,
+        BillRequestToPayBlockDataV2,
+        BillRequestToPayBlockData,
+        BillOpCode::RequestToPay
+    );
 
-    pub fn create_block_for_request_recourse(
-        bill_id: BillId,
-        previous_block: &Self,
-        data: &BillRequestRecourseBlockData,
-        identity_keys: &BcrKeys,
-        company_keys: Option<&BcrKeys>,
-        bill_keys: &BcrKeys,
-        timestamp: Timestamp,
-    ) -> Result<Self> {
-        let block = Self::encrypt_data_create_block_and_validate(
-            bill_id,
-            previous_block,
-            data,
-            identity_keys,
-            company_keys,
-            bill_keys,
-            None,
-            timestamp,
-            BillOpCode::RequestRecourse,
-        )?;
-        Ok(block)
-    }
+    bill_continuation_writers!(
+        create_block_for_endorse,
+        create_legacy_block_for_endorse,
+        BillEndorseBlockDataV2,
+        BillEndorseBlockData,
+        BillOpCode::Endorse,
+        endorsee
+    );
 
-    pub fn create_block_for_recourse(
-        bill_id: BillId,
-        previous_block: &Self,
-        data: &BillRecourseBlockData,
-        identity_keys: &BcrKeys,
-        company_keys: Option<&BcrKeys>,
-        bill_keys: &BcrKeys,
-        timestamp: Timestamp,
-    ) -> Result<Self> {
-        let block = Self::encrypt_data_create_block_and_validate(
-            bill_id,
-            previous_block,
-            data,
-            identity_keys,
-            company_keys,
-            bill_keys,
-            None,
-            timestamp,
-            BillOpCode::Recourse,
-        )?;
-        Ok(block)
-    }
+    bill_continuation_writers!(
+        create_block_for_mint,
+        create_legacy_block_for_mint,
+        BillMintBlockDataV2,
+        BillMintBlockData,
+        BillOpCode::Mint,
+        endorsee
+    );
 
-    pub fn create_block_for_accept(
-        bill_id: BillId,
-        previous_block: &Self,
-        data: &BillAcceptBlockData,
-        identity_keys: &BcrKeys,
-        company_keys: Option<&BcrKeys>,
-        bill_keys: &BcrKeys,
-        timestamp: Timestamp,
-    ) -> Result<Self> {
-        let block = Self::encrypt_data_create_block_and_validate(
-            bill_id,
-            previous_block,
-            data,
-            identity_keys,
-            company_keys,
-            bill_keys,
-            None,
-            timestamp,
-            BillOpCode::Accept,
-        )?;
-        Ok(block)
-    }
+    bill_continuation_writers!(
+        create_block_for_offer_to_sell,
+        create_legacy_block_for_offer_to_sell,
+        BillOfferToSellBlockDataV2,
+        BillOfferToSellBlockData,
+        BillOpCode::OfferToSell
+    );
 
-    pub fn create_block_for_request_to_pay(
-        bill_id: BillId,
-        previous_block: &Self,
-        data: &BillRequestToPayBlockData,
-        identity_keys: &BcrKeys,
-        company_keys: Option<&BcrKeys>,
-        bill_keys: &BcrKeys,
-        timestamp: Timestamp,
-    ) -> Result<Self> {
-        let block = Self::encrypt_data_create_block_and_validate(
-            bill_id,
-            previous_block,
-            data,
-            identity_keys,
-            company_keys,
-            bill_keys,
-            None,
-            timestamp,
-            BillOpCode::RequestToPay,
-        )?;
-        Ok(block)
-    }
+    bill_continuation_writers!(
+        create_block_for_sell,
+        create_legacy_block_for_sell,
+        BillSellBlockDataV2,
+        BillSellBlockData,
+        BillOpCode::Sell,
+        buyer
+    );
 
-    pub fn create_block_for_request_to_accept(
-        bill_id: BillId,
-        previous_block: &Self,
-        data: &BillRequestToAcceptBlockData,
-        identity_keys: &BcrKeys,
-        company_keys: Option<&BcrKeys>,
-        bill_keys: &BcrKeys,
-        timestamp: Timestamp,
-    ) -> Result<Self> {
-        let block = Self::encrypt_data_create_block_and_validate(
-            bill_id,
-            previous_block,
-            data,
-            identity_keys,
-            company_keys,
-            bill_keys,
-            None,
-            timestamp,
-            BillOpCode::RequestToAccept,
-        )?;
-        Ok(block)
-    }
+    bill_continuation_writers!(
+        create_block_for_request_recourse,
+        create_legacy_block_for_request_recourse,
+        BillRequestRecourseBlockDataV2,
+        BillRequestRecourseBlockData,
+        BillOpCode::RequestRecourse
+    );
 
-    pub fn create_block_for_mint(
-        bill_id: BillId,
-        previous_block: &Self,
-        data: &BillMintBlockData,
-        identity_keys: &BcrKeys,
-        company_keys: Option<&BcrKeys>,
-        bill_keys: &BcrKeys,
-        timestamp: Timestamp,
-    ) -> Result<Self> {
-        let block = Self::encrypt_data_create_block_and_validate(
-            bill_id,
-            previous_block,
-            data,
-            identity_keys,
-            company_keys,
-            bill_keys,
-            Some(data.endorsee.node_id().pub_key()),
-            timestamp,
-            BillOpCode::Mint,
-        )?;
-        Ok(block)
-    }
+    bill_continuation_writers!(
+        create_block_for_recourse,
+        create_legacy_block_for_recourse,
+        BillRecourseBlockDataV2,
+        BillRecourseBlockData,
+        BillOpCode::Recourse
+    );
 
-    pub fn create_block_for_offer_to_sell(
-        bill_id: BillId,
-        previous_block: &Self,
-        data: &BillOfferToSellBlockData,
-        identity_keys: &BcrKeys,
-        company_keys: Option<&BcrKeys>,
-        bill_keys: &BcrKeys,
-        timestamp: Timestamp,
-    ) -> Result<Self> {
-        let block = Self::encrypt_data_create_block_and_validate(
-            bill_id,
-            previous_block,
-            data,
-            identity_keys,
-            company_keys,
-            bill_keys,
-            None,
-            timestamp,
-            BillOpCode::OfferToSell,
-        )?;
-        Ok(block)
-    }
+    bill_continuation_writers!(
+        create_block_for_reject_to_accept,
+        create_legacy_block_for_reject_to_accept,
+        BillRejectBlockDataV2,
+        BillRejectBlockData,
+        BillOpCode::RejectToAccept
+    );
 
-    pub fn create_block_for_sell(
-        bill_id: BillId,
-        previous_block: &Self,
-        data: &BillSellBlockData,
-        identity_keys: &BcrKeys,
-        company_keys: Option<&BcrKeys>,
-        bill_keys: &BcrKeys,
-        timestamp: Timestamp,
-    ) -> Result<Self> {
-        let block = Self::encrypt_data_create_block_and_validate(
-            bill_id,
-            previous_block,
-            data,
-            identity_keys,
-            company_keys,
-            bill_keys,
-            Some(data.buyer.node_id().pub_key()),
-            timestamp,
-            BillOpCode::Sell,
-        )?;
-        Ok(block)
-    }
+    bill_continuation_writers!(
+        create_block_for_reject_to_pay,
+        create_legacy_block_for_reject_to_pay,
+        BillRejectBlockDataV2,
+        BillRejectBlockData,
+        BillOpCode::RejectToPay
+    );
 
-    pub fn create_block_for_endorse(
-        bill_id: BillId,
-        previous_block: &Self,
-        data: &BillEndorseBlockData,
-        identity_keys: &BcrKeys,
-        company_keys: Option<&BcrKeys>,
-        bill_keys: &BcrKeys,
-        timestamp: Timestamp,
-    ) -> Result<Self> {
-        let block = Self::encrypt_data_create_block_and_validate(
-            bill_id,
-            previous_block,
-            data,
-            identity_keys,
-            company_keys,
-            bill_keys,
-            Some(data.endorsee.node_id().pub_key()),
-            timestamp,
-            BillOpCode::Endorse,
-        )?;
-        Ok(block)
-    }
+    bill_continuation_writers!(
+        create_block_for_reject_to_buy,
+        create_legacy_block_for_reject_to_buy,
+        BillRejectToBuyBlockDataV2,
+        BillRejectToBuyBlockData,
+        BillOpCode::RejectToBuy
+    );
 
-    fn encrypt_data_create_block_and_validate<T: BlockPayloadCodec<OpCode = BillOpCode>>(
+    bill_continuation_writers!(
+        create_block_for_reject_to_pay_recourse,
+        create_legacy_block_for_reject_to_pay_recourse,
+        BillRejectBlockDataV2,
+        BillRejectBlockData,
+        BillOpCode::RejectToPayRecourse
+    );
+
+    fn encrypt_data_create_block_and_validate(
         bill_id: BillId,
         previous_block: &Self,
-        data: &T,
+        encoded: (BlockDataEncoding, Vec<u8>),
         identity_keys: &BcrKeys,
         company_keys: Option<&BcrKeys>,
         bill_keys: &BcrKeys,
@@ -1031,7 +958,7 @@ impl BillBlock {
         timestamp: Timestamp,
         op_code: BillOpCode,
     ) -> Result<Self> {
-        let (encoding, bytes) = encode_payload_for_write(&op_code, data)?;
+        let (encoding, bytes) = encoded;
         let plaintext_hash = Sha256Hash::from_bytes(&bytes);
 
         // encrypt data using the bill pub key
@@ -1776,6 +1703,24 @@ impl BillBlock {
     }
 }
 
+/// Constructs the original pre-versioning payload representation for historical regression tests
+#[cfg(any(test, feature = "legacy-test-utils"))]
+fn encode_legacy_bill_fixture<T>(
+    op_code: &BillOpCode,
+    payload: &T,
+) -> Result<(BlockDataEncoding, Vec<u8>)>
+where
+    T: BlockPayloadCodec<OpCode = BillOpCode>,
+{
+    if !T::matches_op_code(op_code) {
+        return Err(Error::InvalidBlockOp);
+    }
+    if T::CURRENT_VERSION != 1 {
+        return Err(Error::BlockInvalid);
+    }
+    Ok((BlockDataEncoding::Legacy, payload.encode_current()?))
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -1850,7 +1795,7 @@ pub mod tests {
     fn payment_instruction_test_issue(bill_keys: &BcrKeys, signer_keys: &BcrKeys) -> BillBlock {
         let mut issue = valid_bill_issue_block_data();
         issue.sum = SumV1::new_sat(1500).unwrap();
-        BillBlock::create_block_for_issue(
+        BillBlock::create_legacy_block_for_issue(
             issue.id.clone(),
             Sha256Hash::from_bytes(issue.id.to_string().as_bytes()),
             &issue,
@@ -1885,7 +1830,7 @@ pub mod tests {
         bill.payee = BillParticipant::Ident(drawer.clone());
         bill.drawee = payer;
 
-        BillBlock::create_block_for_issue(
+        BillBlock::create_legacy_block_for_issue(
             bill_id_test(),
             Sha256Hash::new("prevhash"),
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
@@ -1902,7 +1847,7 @@ pub mod tests {
     fn test_plaintext_hash() {
         let bill = empty_bitcredit_bill();
         let bill_keys = BcrKeys::new();
-        let block = BillBlock::create_block_for_issue(
+        let block = BillBlock::create_legacy_block_for_issue(
             bill_id_test(),
             Sha256Hash::new("genesis"),
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
@@ -1948,7 +1893,7 @@ pub mod tests {
         bill.payee = BillParticipant::Ident(drawer.clone());
         bill.drawee = payer;
 
-        let block = BillBlock::create_block_for_issue(
+        let block = BillBlock::create_legacy_block_for_issue(
             bill_id_test(),
             Sha256Hash::new("prevhash"),
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
@@ -1971,7 +1916,7 @@ pub mod tests {
         let node_id = NodeId::new(BcrKeys::new().pub_key(), bitcoin::Network::Testnet);
         let endorsee = bill_participant_only_node_id(node_id.clone());
         let endorser = bill_participant_only_node_id(get_baseline_identity().0);
-        let block = BillBlock::create_block_for_endorse(
+        let block = BillBlock::create_legacy_block_for_endorse(
             bill_id_test(),
             &get_first_block(),
             &BillEndorseBlockData {
@@ -2001,7 +1946,7 @@ pub mod tests {
         let mint = bill_participant_only_node_id(node_id.clone());
         let minter_node_id = NodeId::new(BcrKeys::new().pub_key(), bitcoin::Network::Testnet);
         let minter = bill_participant_only_node_id(minter_node_id.clone());
-        let block = BillBlock::create_block_for_mint(
+        let block = BillBlock::create_legacy_block_for_mint(
             bill_id_test(),
             &get_first_block(),
             &BillMintBlockData {
@@ -2031,7 +1976,7 @@ pub mod tests {
         let node_id = NodeId::new(BcrKeys::new().pub_key(), bitcoin::Network::Testnet);
         let requester = bill_participant_only_node_id(node_id.clone());
 
-        let block = BillBlock::create_block_for_request_to_accept(
+        let block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id_test(),
             &get_first_block(),
             &BillRequestToAcceptBlockData {
@@ -2066,7 +2011,7 @@ pub mod tests {
             address: Address::new("Hayekweg 12").unwrap(),
         };
 
-        let block = BillBlock::create_block_for_accept(
+        let block = BillBlock::create_legacy_block_for_accept(
             bill_id_test(),
             &get_first_block(),
             &BillAcceptBlockData {
@@ -2093,7 +2038,7 @@ pub mod tests {
         let node_id = NodeId::new(BcrKeys::new().pub_key(), bitcoin::Network::Testnet);
         let requester = bill_participant_only_node_id(node_id.clone());
 
-        let block = BillBlock::create_block_for_request_to_pay(
+        let block = BillBlock::create_legacy_block_for_request_to_pay(
             bill_id_test(),
             &get_first_block(),
             &BillRequestToPayBlockData {
@@ -2126,7 +2071,7 @@ pub mod tests {
         let buyer = bill_participant_only_node_id(node_id.clone());
         let seller_node_id = get_baseline_identity().0;
         let seller = bill_participant_only_node_id(seller_node_id.clone());
-        let block = BillBlock::create_block_for_offer_to_sell(
+        let block = BillBlock::create_legacy_block_for_offer_to_sell(
             bill_id_test(),
             &get_first_block(),
             &BillOfferToSellBlockData {
@@ -2161,7 +2106,7 @@ pub mod tests {
         let buyer = bill_participant_only_node_id(node_id.clone());
         let seller_node_id = get_baseline_identity().0;
         let seller = bill_participant_only_node_id(seller_node_id.clone());
-        let block = BillBlock::create_block_for_sell(
+        let block = BillBlock::create_legacy_block_for_sell(
             bill_id_test(),
             &get_first_block(),
             &BillSellBlockData {
@@ -2194,7 +2139,7 @@ pub mod tests {
             BcrKeys::new().pub_key(),
             bitcoin::Network::Testnet,
         ));
-        let block = BillBlock::create_block_for_reject_to_accept(
+        let block = BillBlock::create_legacy_block_for_reject_to_accept(
             bill_id_test(),
             &get_first_block(),
             &BillRejectBlockData {
@@ -2222,7 +2167,7 @@ pub mod tests {
             BcrKeys::new().pub_key(),
             bitcoin::Network::Testnet,
         ));
-        let block = BillBlock::create_block_for_reject_to_pay(
+        let block = BillBlock::create_legacy_block_for_reject_to_pay(
             bill_id_test(),
             &get_first_block(),
             &BillRejectBlockData {
@@ -2250,7 +2195,7 @@ pub mod tests {
             BcrKeys::new().pub_key(),
             bitcoin::Network::Testnet,
         ));
-        let block = BillBlock::create_block_for_reject_to_buy(
+        let block = BillBlock::create_legacy_block_for_reject_to_buy(
             bill_id_test(),
             &get_first_block(),
             &BillRejectToBuyBlockData {
@@ -2278,7 +2223,7 @@ pub mod tests {
             BcrKeys::new().pub_key(),
             bitcoin::Network::Testnet,
         ));
-        let block = BillBlock::create_block_for_reject_to_pay_recourse(
+        let block = BillBlock::create_legacy_block_for_reject_to_pay_recourse(
             bill_id_test(),
             &get_first_block(),
             &BillRejectBlockData {
@@ -2310,7 +2255,7 @@ pub mod tests {
             BcrKeys::new().pub_key(),
             bitcoin::Network::Testnet,
         ));
-        let block = BillBlock::create_block_for_request_recourse(
+        let block = BillBlock::create_legacy_block_for_request_recourse(
             bill_id_test(),
             &get_first_block(),
             &BillRequestRecourseBlockData {
@@ -2350,7 +2295,7 @@ pub mod tests {
             BcrKeys::new().pub_key(),
             bitcoin::Network::Testnet,
         ));
-        let block = BillBlock::create_block_for_recourse(
+        let block = BillBlock::create_legacy_block_for_recourse(
             bill_id_test(),
             &get_first_block(),
             &BillRecourseBlockData {
@@ -2393,7 +2338,7 @@ pub mod tests {
         bill.drawee = signer.clone();
         bill.payee = BillParticipant::Ident(other_party.clone());
 
-        let issue_block = BillBlock::create_block_for_issue(
+        let issue_block = BillBlock::create_legacy_block_for_issue(
             bill_id_test(),
             Sha256Hash::new("genesis"),
             &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
@@ -2413,7 +2358,7 @@ pub mod tests {
         assert!(issue_result.as_ref().unwrap().1.is_none());
         assert!(issue_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let endorse_block = BillBlock::create_block_for_endorse(
+        let endorse_block = BillBlock::create_legacy_block_for_endorse(
             bill_id_test(),
             &issue_block,
             &BillEndorseBlockData {
@@ -2442,7 +2387,7 @@ pub mod tests {
         ));
         assert!(endorse_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let mint_block = BillBlock::create_block_for_mint(
+        let mint_block = BillBlock::create_legacy_block_for_mint(
             bill_id_test(),
             &issue_block,
             &BillMintBlockData {
@@ -2472,7 +2417,7 @@ pub mod tests {
         ));
         assert!(mint_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let req_to_accept_block = BillBlock::create_block_for_request_to_accept(
+        let req_to_accept_block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id_test(),
             &issue_block,
             &BillRequestToAcceptBlockData {
@@ -2501,7 +2446,7 @@ pub mod tests {
         ));
         assert!(req_to_accept_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let req_to_pay_block = BillBlock::create_block_for_request_to_pay(
+        let req_to_pay_block = BillBlock::create_legacy_block_for_request_to_pay(
             bill_id_test(),
             &issue_block,
             &BillRequestToPayBlockData {
@@ -2534,7 +2479,7 @@ pub mod tests {
         ));
         assert!(req_to_pay_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let accept_block = BillBlock::create_block_for_accept(
+        let accept_block = BillBlock::create_legacy_block_for_accept(
             bill_id_test(),
             &issue_block,
             &BillAcceptBlockData {
@@ -2562,7 +2507,7 @@ pub mod tests {
         ));
         assert!(accept_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let offer_to_sell_block = BillBlock::create_block_for_offer_to_sell(
+        let offer_to_sell_block = BillBlock::create_legacy_block_for_offer_to_sell(
             bill_id_test(),
             &issue_block,
             &BillOfferToSellBlockData {
@@ -2596,7 +2541,7 @@ pub mod tests {
         ));
         assert!(offer_to_sell_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let sell_block = BillBlock::create_block_for_sell(
+        let sell_block = BillBlock::create_legacy_block_for_sell(
             bill_id_test(),
             &issue_block,
             &BillSellBlockData {
@@ -2625,7 +2570,7 @@ pub mod tests {
         ));
         assert!(sell_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let reject_to_accept_block = BillBlock::create_block_for_reject_to_accept(
+        let reject_to_accept_block = BillBlock::create_legacy_block_for_reject_to_accept(
             bill_id_test(),
             &issue_block,
             &BillRejectBlockData {
@@ -2653,7 +2598,7 @@ pub mod tests {
         ));
         assert!(reject_to_accept_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let reject_to_buy_block = BillBlock::create_block_for_reject_to_buy(
+        let reject_to_buy_block = BillBlock::create_legacy_block_for_reject_to_buy(
             bill_id_test(),
             &issue_block,
             &BillRejectToBuyBlockData {
@@ -2681,7 +2626,7 @@ pub mod tests {
         ));
         assert!(reject_to_buy_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let reject_to_pay_block = BillBlock::create_block_for_reject_to_pay(
+        let reject_to_pay_block = BillBlock::create_legacy_block_for_reject_to_pay(
             bill_id_test(),
             &issue_block,
             &BillRejectBlockData {
@@ -2709,22 +2654,23 @@ pub mod tests {
         ));
         assert!(reject_to_pay_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let reject_to_pay_recourse_block = BillBlock::create_block_for_reject_to_pay_recourse(
-            bill_id_test(),
-            &issue_block,
-            &BillRejectBlockData {
-                rejecter: signer.clone().into(),
-                signatory: None,
-                signing_timestamp: test_ts(),
-                signing_address: signer.postal_address.clone(),
-                signer_identity_proof: signed_identity_proof_test().into(),
-            },
-            &identity_keys,
-            None,
-            &bill_keys,
-            test_ts(),
-        )
-        .unwrap();
+        let reject_to_pay_recourse_block =
+            BillBlock::create_legacy_block_for_reject_to_pay_recourse(
+                bill_id_test(),
+                &issue_block,
+                &BillRejectBlockData {
+                    rejecter: signer.clone().into(),
+                    signatory: None,
+                    signing_timestamp: test_ts(),
+                    signing_address: signer.postal_address.clone(),
+                    signer_identity_proof: signed_identity_proof_test().into(),
+                },
+                &identity_keys,
+                None,
+                &bill_keys,
+                test_ts(),
+            )
+            .unwrap();
         let reject_to_pay_recourse_result =
             reject_to_pay_recourse_block.verify_and_get_signer(&bill_keys_obj);
         assert!(reject_to_pay_recourse_result.is_ok());
@@ -2738,7 +2684,7 @@ pub mod tests {
         ));
         assert!(reject_to_pay_recourse_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let request_recourse_block = BillBlock::create_block_for_request_recourse(
+        let request_recourse_block = BillBlock::create_legacy_block_for_request_recourse(
             bill_id_test(),
             &issue_block,
             &BillRequestRecourseBlockData {
@@ -2773,7 +2719,7 @@ pub mod tests {
         ));
         assert!(request_recourse_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let recourse_block = BillBlock::create_block_for_recourse(
+        let recourse_block = BillBlock::create_legacy_block_for_recourse(
             bill_id_test(),
             &issue_block,
             &BillRecourseBlockData {
@@ -2823,7 +2769,7 @@ pub mod tests {
         bill.drawee = signer.clone();
         bill.payee = BillParticipant::Ident(other_party.clone());
 
-        let issue_block = BillBlock::create_block_for_issue(
+        let issue_block = BillBlock::create_legacy_block_for_issue(
             bill_id_test(),
             Sha256Hash::new("genesis"),
             &BillIssueBlockData::try_from_bill(
@@ -2852,7 +2798,7 @@ pub mod tests {
         assert!(issue_result.as_ref().unwrap().1.is_none());
         assert!(issue_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let endorse_block = BillBlock::create_block_for_endorse(
+        let endorse_block = BillBlock::create_legacy_block_for_endorse(
             bill_id_test(),
             &issue_block,
             &BillEndorseBlockData {
@@ -2884,7 +2830,7 @@ pub mod tests {
         ));
         assert!(endorse_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let mint_block = BillBlock::create_block_for_mint(
+        let mint_block = BillBlock::create_legacy_block_for_mint(
             bill_id_test(),
             &issue_block,
             &BillMintBlockData {
@@ -2917,7 +2863,7 @@ pub mod tests {
         ));
         assert!(mint_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let req_to_accept_block = BillBlock::create_block_for_request_to_accept(
+        let req_to_accept_block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id_test(),
             &issue_block,
             &BillRequestToAcceptBlockData {
@@ -2949,7 +2895,7 @@ pub mod tests {
         ));
         assert!(req_to_accept_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let req_to_pay_block = BillBlock::create_block_for_request_to_pay(
+        let req_to_pay_block = BillBlock::create_legacy_block_for_request_to_pay(
             bill_id_test(),
             &issue_block,
             &BillRequestToPayBlockData {
@@ -2985,7 +2931,7 @@ pub mod tests {
         ));
         assert!(req_to_pay_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let accept_block = BillBlock::create_block_for_accept(
+        let accept_block = BillBlock::create_legacy_block_for_accept(
             bill_id_test(),
             &issue_block,
             &BillAcceptBlockData {
@@ -3016,7 +2962,7 @@ pub mod tests {
         ));
         assert!(accept_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let offer_to_sell_block = BillBlock::create_block_for_offer_to_sell(
+        let offer_to_sell_block = BillBlock::create_legacy_block_for_offer_to_sell(
             bill_id_test(),
             &issue_block,
             &BillOfferToSellBlockData {
@@ -3053,7 +2999,7 @@ pub mod tests {
         ));
         assert!(offer_to_sell_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let sell_block = BillBlock::create_block_for_sell(
+        let sell_block = BillBlock::create_legacy_block_for_sell(
             bill_id_test(),
             &issue_block,
             &BillSellBlockData {
@@ -3085,7 +3031,7 @@ pub mod tests {
         ));
         assert!(sell_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let reject_to_accept_block = BillBlock::create_block_for_reject_to_accept(
+        let reject_to_accept_block = BillBlock::create_legacy_block_for_reject_to_accept(
             bill_id_test(),
             &issue_block,
             &BillRejectBlockData {
@@ -3116,7 +3062,7 @@ pub mod tests {
         ));
         assert!(reject_to_accept_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let reject_to_buy_block = BillBlock::create_block_for_reject_to_buy(
+        let reject_to_buy_block = BillBlock::create_legacy_block_for_reject_to_buy(
             bill_id_test(),
             &issue_block,
             &BillRejectToBuyBlockData {
@@ -3147,7 +3093,7 @@ pub mod tests {
         ));
         assert!(reject_to_buy_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let reject_to_pay_block = BillBlock::create_block_for_reject_to_pay(
+        let reject_to_pay_block = BillBlock::create_legacy_block_for_reject_to_pay(
             bill_id_test(),
             &issue_block,
             &BillRejectBlockData {
@@ -3178,25 +3124,26 @@ pub mod tests {
         ));
         assert!(reject_to_pay_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let reject_to_pay_recourse_block = BillBlock::create_block_for_reject_to_pay_recourse(
-            bill_id_test(),
-            &issue_block,
-            &BillRejectBlockData {
-                rejecter: signer.clone().into(),
-                signatory: Some(BillSignatoryBlockData {
-                    node_id: NodeId::new(identity_keys.pub_key(), bitcoin::Network::Testnet),
-                    name: Some(Name::new("signatory name").unwrap()),
-                }),
-                signing_timestamp: test_ts(),
-                signing_address: signer.postal_address.clone(),
-                signer_identity_proof: signed_identity_proof_test().into(),
-            },
-            &identity_keys,
-            Some(&company_keys),
-            &bill_keys,
-            test_ts(),
-        )
-        .unwrap();
+        let reject_to_pay_recourse_block =
+            BillBlock::create_legacy_block_for_reject_to_pay_recourse(
+                bill_id_test(),
+                &issue_block,
+                &BillRejectBlockData {
+                    rejecter: signer.clone().into(),
+                    signatory: Some(BillSignatoryBlockData {
+                        node_id: NodeId::new(identity_keys.pub_key(), bitcoin::Network::Testnet),
+                        name: Some(Name::new("signatory name").unwrap()),
+                    }),
+                    signing_timestamp: test_ts(),
+                    signing_address: signer.postal_address.clone(),
+                    signer_identity_proof: signed_identity_proof_test().into(),
+                },
+                &identity_keys,
+                Some(&company_keys),
+                &bill_keys,
+                test_ts(),
+            )
+            .unwrap();
         let reject_to_pay_recourse_result =
             reject_to_pay_recourse_block.verify_and_get_signer(&bill_keys_obj);
         assert!(reject_to_pay_recourse_result.is_ok());
@@ -3210,7 +3157,7 @@ pub mod tests {
         ));
         assert!(reject_to_pay_recourse_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let request_recourse_block = BillBlock::create_block_for_request_recourse(
+        let request_recourse_block = BillBlock::create_legacy_block_for_request_recourse(
             bill_id_test(),
             &issue_block,
             &BillRequestRecourseBlockData {
@@ -3248,7 +3195,7 @@ pub mod tests {
         ));
         assert!(request_recourse_block.validate_plaintext_hash(&bill_keys.get_private_key()));
 
-        let recourse_block = BillBlock::create_block_for_recourse(
+        let recourse_block = BillBlock::create_legacy_block_for_recourse(
             bill_id_test(),
             &issue_block,
             &BillRecourseBlockData {
@@ -3294,7 +3241,7 @@ pub mod tests {
             bitcoin::Network::Testnet,
         )); //company is drawer
 
-        let block = BillBlock::create_block_for_issue(
+        let block = BillBlock::create_legacy_block_for_issue(
             bill_id_test(),
             Sha256Hash::new("genesis"),
             &BillIssueBlockData::try_from_bill(
@@ -4309,7 +4256,7 @@ pub mod tests {
         let original_plaintext = borsh::to_vec(&legacy).unwrap();
 
         // Use the normal production constructor that writes v1 legacy data
-        let block = BillBlock::create_block_for_request_to_accept(
+        let block = BillBlock::create_legacy_block_for_request_to_accept(
             previous.bill_id.clone(),
             &previous,
             &legacy,
@@ -4394,7 +4341,7 @@ pub mod tests {
         offer_to_sell.payment_data.sum = legacy_sum.clone();
         request_recourse.payment_data.sum = legacy_sum;
 
-        let request_to_pay_block = BillBlock::create_block_for_request_to_pay(
+        let request_to_pay_block = BillBlock::create_legacy_block_for_request_to_pay(
             issue.bill_id.clone(),
             &issue,
             &request_to_pay,
@@ -4404,7 +4351,7 @@ pub mod tests {
             request_to_pay.signing_timestamp,
         )
         .unwrap();
-        let offer_to_sell_block = BillBlock::create_block_for_offer_to_sell(
+        let offer_to_sell_block = BillBlock::create_legacy_block_for_offer_to_sell(
             issue.bill_id.clone(),
             &issue,
             &offer_to_sell,
@@ -4414,7 +4361,7 @@ pub mod tests {
             offer_to_sell.signing_timestamp,
         )
         .unwrap();
-        let request_recourse_block = BillBlock::create_block_for_request_recourse(
+        let request_recourse_block = BillBlock::create_legacy_block_for_request_recourse(
             issue.bill_id.clone(),
             &issue,
             &request_recourse,
@@ -4752,7 +4699,7 @@ pub mod tests {
         )
         .unwrap();
         let plaintext = borsh::to_vec(&legacy).unwrap();
-        let block = BillBlock::create_block_for_request_to_pay(
+        let block = BillBlock::create_legacy_block_for_request_to_pay(
             previous.bill_id.clone(),
             &previous,
             &legacy,
@@ -4794,7 +4741,7 @@ pub mod tests {
         .unwrap();
         legacy.files.push(payload_test_file());
         let original_plaintext = borsh::to_vec(&legacy).unwrap();
-        let block = BillBlock::create_block_for_issue(
+        let block = BillBlock::create_legacy_block_for_issue(
             legacy.id.clone(),
             Sha256Hash::from_bytes(legacy.id.to_string().as_bytes()),
             &legacy,

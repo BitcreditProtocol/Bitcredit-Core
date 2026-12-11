@@ -184,7 +184,7 @@ pub fn get_test_bitcredit_bill(
 
 pub fn get_genesis_chain(bill: Option<BitcreditBill>) -> BillBlockchain {
     let bill = bill.unwrap_or(get_baseline_bill(&bill_id_test()));
-    BillBlockchain::new(
+    BillBlockchain::new_legacy(
         &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
             .unwrap(),
         get_baseline_identity().key_pair,

@@ -8,6 +8,9 @@ repository.workspace = true
 [lib]
 doctest = false
 
+[features]
+legacy-test-utils = []
+
 [dependencies]
 borsh.workspace = true
 borsh-derive.workspace = true
