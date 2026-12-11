@@ -1,10 +1,10 @@
+use crate::protocol::blockchain::bill::payload_v2::BillOfferToSellBlockDataV2;
 use crate::protocol::{
     Sum,
     blockchain::{
         Blockchain,
         bill::{
             BillBlock, BillBlockchain, BillOpCode, BitcreditBill,
-            block::BillOfferToSellBlockData,
             participant::{BillIdentParticipant, BillParticipant},
         },
     },
@@ -49,7 +49,7 @@ impl BillChainEvent {
                         .to_string(),
                 )
             })?;
-        let legacy_issue_sum = chain.get_first_version_bill(bill_keys)?.sum;
+        let legacy_issue_sum = chain.get_legacy_issue_sum(bill_keys)?;
         Ok(Self {
             bill: bill.clone(),
             chain: chain.clone(),
@@ -425,7 +425,7 @@ impl BillChainEvent {
             {
                 Some(offer_block) => {
                     match offer_block
-                        .get_decrypted_block::<BillOfferToSellBlockData>(&self.bill_keys)
+                        .get_decrypted_block::<BillOfferToSellBlockDataV2>(&self.bill_keys)
                     {
                         Ok(block_data) => {
                             let mut ids = vec![];

@@ -408,27 +408,29 @@ class BillHistoryBlockFfi {
 }
 
 class BillHistoryBlockPaymentDataFfi {
-  final String currency;
-  final String sum;
+  final RatedAmountFfi ratedAmount;
+  final AmountFfi? recordedSettlementAmount;
   final String paymentAddress;
 
   const BillHistoryBlockPaymentDataFfi({
-    required this.currency,
-    required this.sum,
+    required this.ratedAmount,
+    this.recordedSettlementAmount,
     required this.paymentAddress,
   });
 
   @override
   int get hashCode =>
-      currency.hashCode ^ sum.hashCode ^ paymentAddress.hashCode;
+      ratedAmount.hashCode ^
+      recordedSettlementAmount.hashCode ^
+      paymentAddress.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BillHistoryBlockPaymentDataFfi &&
           runtimeType == other.runtimeType &&
-          currency == other.currency &&
-          sum == other.sum &&
+          ratedAmount == other.ratedAmount &&
+          recordedSettlementAmount == other.recordedSettlementAmount &&
           paymentAddress == other.paymentAddress;
 }
 
@@ -1489,15 +1491,13 @@ class LightSignedByFfi {
 class OfferToSellBitcreditBillPayload {
   final String buyer;
   final String billId;
-  final String sum;
-  final String currency;
+  final RatedAmountFfi ratedAmount;
   final String buyingDeadline;
 
   const OfferToSellBitcreditBillPayload({
     required this.buyer,
     required this.billId,
-    required this.sum,
-    required this.currency,
+    required this.ratedAmount,
     required this.buyingDeadline,
   });
 
@@ -1505,8 +1505,7 @@ class OfferToSellBitcreditBillPayload {
   int get hashCode =>
       buyer.hashCode ^
       billId.hashCode ^
-      sum.hashCode ^
-      currency.hashCode ^
+      ratedAmount.hashCode ^
       buyingDeadline.hashCode;
 
   @override
@@ -1516,8 +1515,7 @@ class OfferToSellBitcreditBillPayload {
           runtimeType == other.runtimeType &&
           buyer == other.buyer &&
           billId == other.billId &&
-          sum == other.sum &&
-          currency == other.currency &&
+          ratedAmount == other.ratedAmount &&
           buyingDeadline == other.buyingDeadline;
 }
 
@@ -1786,17 +1784,22 @@ class RejectActionBillPayload {
 class RequestRecourseForAcceptancePayload {
   final String billId;
   final String recoursee;
+  final ExchangeRateFfi exchangeRate;
   final String recourseDeadline;
 
   const RequestRecourseForAcceptancePayload({
     required this.billId,
     required this.recoursee,
+    required this.exchangeRate,
     required this.recourseDeadline,
   });
 
   @override
   int get hashCode =>
-      billId.hashCode ^ recoursee.hashCode ^ recourseDeadline.hashCode;
+      billId.hashCode ^
+      recoursee.hashCode ^
+      exchangeRate.hashCode ^
+      recourseDeadline.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1805,21 +1808,22 @@ class RequestRecourseForAcceptancePayload {
           runtimeType == other.runtimeType &&
           billId == other.billId &&
           recoursee == other.recoursee &&
+          exchangeRate == other.exchangeRate &&
           recourseDeadline == other.recourseDeadline;
 }
 
 class RequestRecourseForPaymentPayload {
   final String billId;
   final String recoursee;
-  final String currency;
-  final String sum;
+  final AmountFfi amount;
+  final ExchangeRateFfi exchangeRate;
   final String recourseDeadline;
 
   const RequestRecourseForPaymentPayload({
     required this.billId,
     required this.recoursee,
-    required this.currency,
-    required this.sum,
+    required this.amount,
+    required this.exchangeRate,
     required this.recourseDeadline,
   });
 
@@ -1827,8 +1831,8 @@ class RequestRecourseForPaymentPayload {
   int get hashCode =>
       billId.hashCode ^
       recoursee.hashCode ^
-      currency.hashCode ^
-      sum.hashCode ^
+      amount.hashCode ^
+      exchangeRate.hashCode ^
       recourseDeadline.hashCode;
 
   @override
@@ -1838,8 +1842,8 @@ class RequestRecourseForPaymentPayload {
           runtimeType == other.runtimeType &&
           billId == other.billId &&
           recoursee == other.recoursee &&
-          currency == other.currency &&
-          sum == other.sum &&
+          amount == other.amount &&
+          exchangeRate == other.exchangeRate &&
           recourseDeadline == other.recourseDeadline;
 }
 
@@ -1887,13 +1891,13 @@ class RequestToMintBitcreditBillPayload {
 
 class RequestToPayAsMintBitcreditBillPayload {
   final String billId;
-  final String currency;
+  final ExchangeRateFfi exchangeRate;
   final String paymentDeadline;
   final String paymentAddress;
 
   const RequestToPayAsMintBitcreditBillPayload({
     required this.billId,
-    required this.currency,
+    required this.exchangeRate,
     required this.paymentDeadline,
     required this.paymentAddress,
   });
@@ -1901,7 +1905,7 @@ class RequestToPayAsMintBitcreditBillPayload {
   @override
   int get hashCode =>
       billId.hashCode ^
-      currency.hashCode ^
+      exchangeRate.hashCode ^
       paymentDeadline.hashCode ^
       paymentAddress.hashCode;
 
@@ -1911,25 +1915,25 @@ class RequestToPayAsMintBitcreditBillPayload {
       other is RequestToPayAsMintBitcreditBillPayload &&
           runtimeType == other.runtimeType &&
           billId == other.billId &&
-          currency == other.currency &&
+          exchangeRate == other.exchangeRate &&
           paymentDeadline == other.paymentDeadline &&
           paymentAddress == other.paymentAddress;
 }
 
 class RequestToPayBitcreditBillPayload {
   final String billId;
-  final String currency;
+  final ExchangeRateFfi exchangeRate;
   final String paymentDeadline;
 
   const RequestToPayBitcreditBillPayload({
     required this.billId,
-    required this.currency,
+    required this.exchangeRate,
     required this.paymentDeadline,
   });
 
   @override
   int get hashCode =>
-      billId.hashCode ^ currency.hashCode ^ paymentDeadline.hashCode;
+      billId.hashCode ^ exchangeRate.hashCode ^ paymentDeadline.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1937,7 +1941,7 @@ class RequestToPayBitcreditBillPayload {
       other is RequestToPayBitcreditBillPayload &&
           runtimeType == other.runtimeType &&
           billId == other.billId &&
-          currency == other.currency &&
+          exchangeRate == other.exchangeRate &&
           paymentDeadline == other.paymentDeadline;
 }
 
