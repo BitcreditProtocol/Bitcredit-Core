@@ -14,7 +14,6 @@ use bcr_ebill_core::protocol::Email;
 use bcr_ebill_core::protocol::Identification;
 use bcr_ebill_core::protocol::Name;
 use bcr_ebill_core::protocol::Sha256Hash;
-use bcr_ebill_core::protocol::Sum;
 use bcr_ebill_core::protocol::Timestamp;
 use bcr_ebill_core::protocol::blockchain::bill::block::BillIssueBlockData;
 use bcr_ebill_core::protocol::blockchain::bill::{BillBlock, BillBlockchain};
@@ -467,7 +466,7 @@ mockall::mock! {
             bill_id: &BillId,
             event_type: BillEventType,
             action_type: Option<ActionType>,
-            sum: Option<Sum>,
+            amount: Option<Amount>,
         ) -> Result<()>;
         async fn create_general_notification(
             &self,
@@ -480,7 +479,7 @@ mockall::mock! {
             &self,
             sender_node_id: &NodeId,
             bill_id: &BillId,
-            sum: Option<Sum>,
+            amount: Option<Amount>,
             timed_out_action: ActionType,
             recipients: Vec<BillParticipant>,
             holder: &NodeId,

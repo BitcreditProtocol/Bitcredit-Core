@@ -348,11 +348,7 @@ impl BillService {
                     .send_request_to_action_timed_out_event(
                         &identity.node_id,
                         bill_id,
-                        Some(
-                            chain
-                                .get_legacy_issue_sum(&bill_keys)
-                                .map_err(|e| Error::Protocol(e.into()))?,
-                        ),
+                        Some(bill.amount),
                         action.to_owned(),
                         recipients,
                         &holder,
@@ -781,8 +777,6 @@ impl BillService {
     async fn create_local_notification_for_bill_action(
         &self,
         bill: &BitcreditBill,
-        chain: &BillBlockchain,
-        bill_keys: &BcrKeys,
         bill_action: &BillAction,
         signer_node_id: &NodeId,
     ) -> Result<()> {
@@ -791,11 +785,7 @@ impl BillService {
             BillAction::Recourse(_) => Some(BillEventType::BillRecoursePaid),
             _ => None,
         };
-
         if let Some(event_type) = event_type {
-            let legacy_issue_sum = chain
-                .get_legacy_issue_sum(bill_keys)
-                .map_err(|e| Error::Protocol(e.into()))?;
             self.transport_service
                 .notification_transport()
                 .create_local_bill_notification(
@@ -803,11 +793,10 @@ impl BillService {
                     &bill.id,
                     event_type,
                     Some(ActionType::CheckBill),
-                    Some(legacy_issue_sum),
+                    Some(bill.amount),
                 )
                 .await?;
         }
-
         Ok(())
     }
 }
@@ -1402,8 +1391,6 @@ impl BillServiceApi for BillService {
         if let Err(e) = self
             .create_local_notification_for_bill_action(
                 &bill,
-                &blockchain,
-                &bill_keys,
                 &bill_action,
                 &signer_public_data.node_id(),
             )
@@ -2194,7 +2181,7 @@ impl BillServiceApi for BillService {
     fn link_to_pay(
         &self,
         address: &BitcoinAddress,
-        settlement_sats: u64,
+        settlement_sats: bitcoin::Amount,
         bill_id: &BillId,
     ) -> String {
         self.bitcoin_client.generate_link_to_pay(

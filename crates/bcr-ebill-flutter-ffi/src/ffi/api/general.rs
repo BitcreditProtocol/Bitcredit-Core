@@ -143,9 +143,11 @@ pub async fn link_to_pay(pl: BtcAddressAndSumPayload) -> Result<LinkToPayRespons
     let settlement_sats = as_sat(&settlement_amount)?;
     validate_bill_amount(&settlement_amount)?;
     let parsed_bill_id = BillId::from_str(&pl.bill_id).map_err(ProtocolValidationError::from)?;
-    let result = ctx
-        .bill_service
-        .link_to_pay(&parsed_addr, settlement_sats, &parsed_bill_id);
+    let result = ctx.bill_service.link_to_pay(
+        &parsed_addr,
+        bitcoin::Amount::from_sat(settlement_sats),
+        &parsed_bill_id,
+    );
     Ok(LinkToPayResponse {
         link_to_pay: result,
     })

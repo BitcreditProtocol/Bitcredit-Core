@@ -8,7 +8,10 @@ pub mod blockchain_event;
 pub mod company_events;
 pub mod identity_events;
 
-pub use bill_events::{ActionType, BillChainEvent, BillChainEventPayload, BillEventType};
+pub use bill_events::{
+    ActionType, BillChainEvent, BillChainEventPayload, BillChainEventPayloadV1, BillEventType,
+    decode_bill_notification, encode_bill_notification,
+};
 pub use blockchain_event::{
     BillBlockEvent, ChainInvite, ChainKeys, CompanyBlockEvent, IdentityBlockEvent,
 };
@@ -107,11 +110,15 @@ impl<T: BorshSerialize> Event<T> {
 /// The event version that is used for all events if no specific version
 /// is set via get_version.
 const DEFAULT_EVENT_VERSION: &str = "1.0";
+const CURRENT_BILL_NOTIFICATIONS_VERSION: &str = "2.0";
 
 /// If we want to bump the version of a single event type, we can do so
 /// by matching the event type and returning the new version here.
-fn get_version(_event_type: &EventType) -> String {
-    DEFAULT_EVENT_VERSION.into()
+fn get_version(event_type: &EventType) -> String {
+    match event_type {
+        EventType::Bill => CURRENT_BILL_NOTIFICATIONS_VERSION.into(), // bill notifications
+        _ => DEFAULT_EVENT_VERSION.into(),
+    }
 }
 
 /// When we receive an event, we need to know what type it is and
@@ -176,7 +183,6 @@ impl<T: BorshDeserialize + BorshSerialize> TryFrom<EventEnvelope> for Event<T> {
 
 #[cfg(test)]
 mod tests {
-
     use super::*;
 
     #[test]
@@ -216,6 +222,18 @@ mod tests {
         TestEventPayload {
             foo: "foo".to_string(),
             bar: 42,
+        }
+    }
+
+    #[test]
+    fn only_bill_notification_event_version_changed() {
+        for event_type in EventType::all() {
+            let expected = if event_type == EventType::Bill {
+                CURRENT_BILL_NOTIFICATIONS_VERSION
+            } else {
+                DEFAULT_EVENT_VERSION
+            };
+            assert_eq!(get_version(&event_type), expected,);
         }
     }
 }

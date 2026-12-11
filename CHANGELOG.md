@@ -21,6 +21,9 @@
     * `currency` and `sum` were replaced with `rated_amount: RatedAmountFfi` and `settlement_amount: AmountFfi`
         * `rated_amount` is for displaying the nominal amount and exchange rate
         * `settlement_amount` is for bitcoin payment URLs, QR codes etc.
+* Bill Notifications V2
+    * Bill notifications now contain `Option<Amount>` instead of `Option<Sum>` with this JSON
+        * `"amount": { "amount": 1500, "unit": "sat" }`
 
 # 0.6.3
 

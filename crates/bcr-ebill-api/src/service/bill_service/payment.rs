@@ -58,7 +58,10 @@ impl BillService {
             let settlement_sats = as_sat(&instruction.settlement_amount)?;
             match self
                 .bitcoin_client
-                .check_payment_for_address(&instruction.payment_address, settlement_sats)
+                .check_payment_for_address(
+                    &instruction.payment_address,
+                    bitcoin::Amount::from_sat(settlement_sats),
+                )
                 .await
             {
                 Ok(payment_state) => {
@@ -123,9 +126,6 @@ impl BillService {
             issue.id,
             holder_node_id,
         );
-        let legacy_issue_sum = chain
-            .get_legacy_issue_sum(bill_keys)
-            .map_err(|e| super::Error::Protocol(e.into()))?;
         self.transport_service
             .notification_transport()
             .create_local_bill_notification(
@@ -133,7 +133,7 @@ impl BillService {
                 &issue.id,
                 BillEventType::BillPaid,
                 Some(ActionType::CheckBill),
-                Some(legacy_issue_sum),
+                Some(issue.amount),
             )
             .await?;
         Ok(())
@@ -157,7 +157,10 @@ impl BillService {
             // check if paid
             if let Ok(payment_state) = self
                 .bitcoin_client
-                .check_payment_for_address(&instruction.payment_address, settlement_sats)
+                .check_payment_for_address(
+                    &instruction.payment_address,
+                    bitcoin::Amount::from_sat(settlement_sats),
+                )
                 .await
             {
                 let should_update = match self
@@ -282,7 +285,10 @@ impl BillService {
             // check if paid
             if let Ok(payment_state) = self
                 .bitcoin_client
-                .check_payment_for_address(&instruction.payment_address, settlement_sats)
+                .check_payment_for_address(
+                    &instruction.payment_address,
+                    bitcoin::Amount::from_sat(settlement_sats),
+                )
                 .await
             {
                 let should_update = match self

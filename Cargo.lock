@@ -510,6 +510,7 @@ dependencies = [
  "nostr",
  "nostr-sdk",
  "reqwest 0.13.5",
+ "rstest",
  "serde",
  "serde_json",
  "tempfile",

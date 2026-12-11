@@ -75,14 +75,14 @@ pub trait BitcoinClientApi: ServiceTraitBounds {
     async fn check_payment_for_address(
         &self,
         address: &BitcoinAddress,
-        target_amount: u64,
+        target_amount: bitcoin::Amount,
     ) -> Result<PaymentState>;
 
     /// Generates a payment link
     fn generate_link_to_pay(
         &self,
         address: &BitcoinAddress,
-        settlement_sats: u64,
+        settlement_sats: bitcoin::Amount,
         message: &str,
     ) -> String;
 
@@ -361,7 +361,7 @@ impl BitcoinClientApi for BitcoinClient {
     async fn check_payment_for_address(
         &self,
         address: &BitcoinAddress,
-        target_amount: u64,
+        target_amount: bitcoin::Amount,
     ) -> Result<PaymentState> {
         debug!(
             "checking if btc address {} is paid {target_amount}",
@@ -384,11 +384,10 @@ impl BitcoinClientApi for BitcoinClient {
     fn generate_link_to_pay(
         &self,
         address: &BitcoinAddress,
-        settlement_sats: u64,
+        settlement_sats: bitcoin::Amount,
         message: &str,
     ) -> String {
-        let btc_sum =
-            Amount::from_sat(settlement_sats).to_string_in(bitcoin::Denomination::Bitcoin);
+        let btc_sum = settlement_sats.to_string_in(bitcoin::Denomination::Bitcoin);
         let link = format!(
             "bitcoin:{}?amount={btc_sum}&message={message}",
             address.assume_checked_ref()
@@ -652,7 +651,7 @@ fn payment_state_from_transactions(
     chain_block_height: u64,
     txs: Transactions,
     address: &BitcoinAddress,
-    target_amount: u64,
+    target_amount: bitcoin::Amount,
     num_confirmations_for_payment: usize,
 ) -> Result<PaymentState> {
     // no transactions - no payment
@@ -675,7 +674,7 @@ fn payment_state_from_transactions(
             }
         }
         // if the current transaction covers the amount, we save it and break
-        if total >= target_amount {
+        if total >= target_amount.to_sat() {
             tx_filled = Some(tx.to_owned());
             break;
         }
@@ -1092,7 +1091,7 @@ pub mod tests {
     fn test_payment_state_from_transactions() {
         let test_height = 4578915;
         let test_addr = BitcoinAddress::from_str("n4n9CNeCkgtEs8wukKEvWC78eEqK4A3E6d").unwrap();
-        let test_amount = 500;
+        let test_amount = bitcoin::Amount::from_sat(500);
         let mut test_tx = Tx {
             txid: "".into(),
             status: Status {

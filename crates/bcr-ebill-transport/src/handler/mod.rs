@@ -1126,6 +1126,13 @@ pub mod test_utils {
         }
     }
 
+    pub fn sat_amount_test(amount: u64) -> Amount {
+        Amount {
+            amount,
+            unit: DEFAULT_CURRENCY_UNIT,
+        }
+    }
+
     pub fn bill_id_test() -> BillId {
         BillId::new(get_bill_keys().pub_key(), bitcoin::Network::Testnet)
     }

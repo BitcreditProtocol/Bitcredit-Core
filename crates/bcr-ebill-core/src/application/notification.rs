@@ -1,4 +1,5 @@
 use crate::protocol::{DateTimeUtc, Timestamp};
+use crate::protocol::{ProtocolError, Result, event::BillChainEventPayload};
 use bcr_common::core::{BillId, NodeId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -120,6 +121,29 @@ impl Notification {
             payload: None,
             event_id: None,
         }
+    }
+
+    /// Normalizes legacy bill notification monetary data into the current JSON representation
+    /// Does not modify other notification types or unrelated fields in the payload
+    pub fn normalize_bill_payload(&mut self) -> Result<()> {
+        if self.notification_type != NotificationType::Bill {
+            return Ok(());
+        }
+        let Some(payload) = self.payload.as_mut() else {
+            return Ok(());
+        };
+        // Already in the current representation
+        if payload.get("sum").is_none() && payload.get("amount").is_some() {
+            return Ok(());
+        }
+        let decoded: BillChainEventPayload = serde_json::from_value(payload.clone())?;
+        let amount = serde_json::to_value(decoded.amount)?;
+        let object = payload.as_object_mut().ok_or_else(|| {
+            ProtocolError::Deserialization("Expected bill notification payload object".to_owned())
+        })?;
+        object.remove("sum");
+        object.insert("amount".to_owned(), amount);
+        Ok(())
     }
 }
 

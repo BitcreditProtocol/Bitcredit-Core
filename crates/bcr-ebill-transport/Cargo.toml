@@ -34,5 +34,6 @@ mockall.workspace = true
 bcr-ebill-persistence = { path = "../bcr-ebill-persistence", features = ["sqlite"] }
 tempfile = "3"
 nostr-sdk = { workspace = true, features = ["local-relay"] }
+rstest.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 

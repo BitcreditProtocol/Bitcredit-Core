@@ -1,9 +1,9 @@
-use std::collections::HashMap;
-use std::sync::Arc;
-
+use crate::handler::public_chain_helpers::eligible_publishing_events;
+use crate::handler::public_chain_helpers::select_publishing_predecessor;
 use bcr_common::core::NodeId;
 use bcr_ebill_api::Config;
 use bcr_ebill_api::service::transport_service::transport_client::TransportClientApi;
+use bcr_ebill_api::service::transport_service::{Error, Result};
 use bcr_ebill_api::util::validate_node_id_network;
 use bcr_ebill_core::application::ServiceTraitBounds;
 use bcr_ebill_core::application::nostr_contact::TrustLevel;
@@ -11,6 +11,7 @@ use bcr_ebill_core::protocol::Address;
 use bcr_ebill_core::protocol::City;
 use bcr_ebill_core::protocol::Country;
 use bcr_ebill_core::protocol::Name;
+use bcr_ebill_core::protocol::PostalAddress;
 use bcr_ebill_core::protocol::Sha256Hash;
 use bcr_ebill_core::protocol::blockchain::BlockchainType;
 use bcr_ebill_core::protocol::blockchain::bill::{
@@ -18,6 +19,7 @@ use bcr_ebill_core::protocol::blockchain::bill::{
     participant::{BillAnonParticipant, BillIdentParticipant, BillParticipant},
 };
 use bcr_ebill_core::protocol::crypto::BcrKeys;
+use bcr_ebill_core::protocol::event::encode_bill_notification;
 use bcr_ebill_core::protocol::event::{BillChainEventPayload, Event, EventEnvelope};
 use bcr_ebill_persistence::ContactStoreApi;
 use bcr_ebill_persistence::traits::nostr::{
@@ -25,12 +27,8 @@ use bcr_ebill_persistence::traits::nostr::{
 };
 use bcr_ebill_persistence::traits::propagation::PreparedPropagationMessage;
 use log::{debug, error, warn};
-
-use bcr_ebill_api::service::transport_service::{Error, Result};
-use bcr_ebill_core::protocol::PostalAddress;
-
-use crate::handler::public_chain_helpers::eligible_publishing_events;
-use crate::handler::public_chain_helpers::select_publishing_predecessor;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Transport implementation for Nostr
 #[derive(Clone)]
@@ -238,7 +236,7 @@ impl NostrTransportService {
         recipients.sort_by_key(|(a, _)| a.to_string());
         let mut prepared = Vec::with_capacity(recipients.len());
         for (recipient_id, event) in recipients {
-            let envelope: EventEnvelope = match event.clone().try_into() {
+            let envelope = match encode_bill_notification(event) {
                 Ok(envelope) => envelope,
                 Err(e) => {
                     warn!(
