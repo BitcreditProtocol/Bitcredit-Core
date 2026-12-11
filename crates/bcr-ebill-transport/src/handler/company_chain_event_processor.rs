@@ -5215,11 +5215,10 @@ pub mod tests {
         signer_keys: &BcrKeys,
         company_keys: &BcrKeys,
     ) {
-        // The historical company container is identical to the framed V1 envelope's encrypted body
-        let mut data = vec![0, 0, 0, 0, 0xff, envelope_version];
-        data.extend_from_slice(&payload_version.to_le_bytes());
-        data.extend_from_slice(&block.data);
-        block.data = data;
+        // Production constructors already produce versioned envelopes
+        assert!(block.data.starts_with(&[0, 0, 0, 0, 0xff, 1, 1, 0]));
+        block.data[5] = envelope_version;
+        block.data[6..8].copy_from_slice(&payload_version.to_le_bytes());
         block.hash = CompanyBlock::calculate_hash(block.get_block_data_to_hash()).unwrap();
         block.signature = bcr_ebill_core::protocol::SchnorrSignature::sign_aggregated(
             &block.hash,

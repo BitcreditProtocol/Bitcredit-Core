@@ -468,7 +468,7 @@ fn versioned_bill_block_extends_legacy_chain() {
     let original: Vec<BillBlockPlaintextWrapper> = read_borsh("bill.borsh");
     let bill_keys = fixture_keys(3);
     let bob = fixture_keys(2);
-    for version in [1, 2] {
+    for version in [1, 3] {
         let mut wrapper = original[1].clone();
         wrapper.block.data = frame_legacy_data(BlockchainType::Bill, &wrapper.block.data, version);
         wrapper.block.hash =
@@ -528,15 +528,15 @@ fn versioned_bill_block_extends_legacy_chain() {
         } else {
             assert!(matches!(
                 wrapper.block.verify_and_get_signer(&bill_keys),
-                Err(Error::UnsupportedBlockPayloadVersion { version: 2 })
+                Err(Error::UnsupportedBlockPayloadVersion { version: 3 })
             ));
             assert!(matches!(
                 wrapper.get_history(),
-                Err(Error::UnsupportedBlockPayloadVersion { version: 2 })
+                Err(Error::UnsupportedBlockPayloadVersion { version: 3 })
             ));
             assert!(matches!(
                 wrapper.to_json_text(),
-                Err(Error::UnsupportedBlockPayloadVersion { version: 2 })
+                Err(Error::UnsupportedBlockPayloadVersion { version: 3 })
             ));
         }
     }
@@ -698,21 +698,22 @@ fn versioned_identity_block_extends_legacy_chain() {
     }
 }
 
-fn check_new_legacy_block<B: Block>(
+fn check_new_block<B: Block>(
     chain: BlockchainType,
     block: &B,
     expected_plaintext: &[u8],
     keys: &BcrKeys,
+    expected_encoding: BlockDataEncoding,
 ) {
     let (version, encrypted) = decode_block_data(chain, block.data()).unwrap();
     assert_eq!(version, 1);
-    // Check that the constructor still produced the legacy envelope, not just a framed V1 payload
-    let legacy = encode_block_data(chain, BlockDataEncoding::Legacy, encrypted).unwrap();
-    assert_eq!(legacy.as_slice(), block.data());
+    // Check the actual envelope representation, not just the decoded payload version
+    let encoded = encode_block_data(chain, expected_encoding, encrypted).unwrap();
+    assert_eq!(encoded.as_slice(), block.data());
     let (version, plaintext) =
         decrypt_block_data(chain, block.data(), &keys.get_private_key()).unwrap();
     assert_eq!(version, 1);
-    assert_eq!(plaintext.as_slice(), expected_plaintext,);
+    assert_eq!(plaintext.as_slice(), expected_plaintext);
     assert_eq!(
         block.plaintext_hash(),
         &Sha256Hash::from_bytes(expected_plaintext),
@@ -739,11 +740,12 @@ fn bill_constructors_preserve_legacy_wire_format() {
         original[0].block.timestamp,
     )
     .unwrap();
-    check_new_legacy_block(
+    check_new_block(
         BlockchainType::Bill,
         &issue,
         &original[0].plaintext_data_bytes,
         &keys,
+        BlockDataEncoding::Legacy,
     );
     let decoded_issue: BillIssueBlockData = issue.get_decrypted_block(&keys).unwrap();
     assert_eq!(decoded_issue, issue_data);
@@ -758,11 +760,12 @@ fn bill_constructors_preserve_legacy_wire_format() {
         original[1].block.timestamp,
     )
     .unwrap();
-    check_new_legacy_block(
+    check_new_block(
         BlockchainType::Bill,
         &accept,
         &original[1].plaintext_data_bytes,
         &keys,
+        BlockDataEncoding::Legacy,
     );
     assert!(accept.validate_with_previous(&issue));
     let decoded_accept: BillAcceptBlockData = accept.get_decrypted_block(&keys).unwrap();
@@ -772,7 +775,7 @@ fn bill_constructors_preserve_legacy_wire_format() {
 }
 
 #[test]
-fn company_constructors_preserve_legacy_wire_format() {
+fn company_constructors_use_versioned_wire_format() {
     let original: Vec<CompanyBlockPlaintextWrapper> = read_borsh("company.borsh");
     let keys = fixture_keys(4);
     let alice = fixture_keys(1);
@@ -789,11 +792,12 @@ fn company_constructors_preserve_legacy_wire_format() {
         original[0].block.timestamp,
     )
     .unwrap();
-    check_new_legacy_block(
+    check_new_block(
         BlockchainType::Company,
         &create,
         &original[0].plaintext_data_bytes,
         &keys,
+        BlockDataEncoding::Versioned { payload_version: 1 },
     );
     let CompanyBlockPayload::Update(update_data) = original[1].block.get_block_data(&keys).unwrap()
     else {
@@ -808,11 +812,12 @@ fn company_constructors_preserve_legacy_wire_format() {
         original[1].block.timestamp,
     )
     .unwrap();
-    check_new_legacy_block(
+    check_new_block(
         BlockchainType::Company,
         &update,
         &original[1].plaintext_data_bytes,
         &keys,
+        BlockDataEncoding::Versioned { payload_version: 1 },
     );
     assert!(update.validate_with_previous(&create));
     let CompanyBlockPayload::Update(decoded) = update.get_block_data(&keys).unwrap() else {
@@ -823,7 +828,7 @@ fn company_constructors_preserve_legacy_wire_format() {
 }
 
 #[test]
-fn identity_constructors_preserve_legacy_wire_format() {
+fn identity_constructors_use_versioned_wire_format() {
     let original: Vec<IdentityBlockPlaintextWrapper> = read_borsh("identity.borsh");
     let keys = fixture_keys(1);
     let IdentityBlockPayload::Create(create_data) =
@@ -838,11 +843,12 @@ fn identity_constructors_preserve_legacy_wire_format() {
         original[0].block.timestamp,
     )
     .unwrap();
-    check_new_legacy_block(
+    check_new_block(
         BlockchainType::Identity,
         &create,
         &original[0].plaintext_data_bytes,
         &keys,
+        BlockDataEncoding::Versioned { payload_version: 1 },
     );
     let IdentityBlockPayload::Update(update_data) =
         original[1].block.get_block_data(&keys).unwrap()
@@ -856,11 +862,12 @@ fn identity_constructors_preserve_legacy_wire_format() {
         original[1].block.timestamp,
     )
     .unwrap();
-    check_new_legacy_block(
+    check_new_block(
         BlockchainType::Identity,
         &update,
         &original[1].plaintext_data_bytes,
         &keys,
+        BlockDataEncoding::Versioned { payload_version: 1 },
     );
     assert!(update.validate_with_previous(&create));
     let IdentityBlockPayload::Update(decoded) = update.get_block_data(&keys).unwrap() else {
