@@ -1,6 +1,13 @@
+use crate::{
+    Error, Result,
+    sql::{timestamp_from_db, timestamp_to_db, u64_from_db, u64_to_db},
+};
 use bcr_common::core::{BillId, NodeId};
+use bcr_ebill_core::protocol::money::{
+    Amount, CurrencyUnit, validate_bill_amount, validate_bill_currency,
+};
 use bcr_ebill_core::protocol::{
-    ExchangeRate, Sum, Timestamp,
+    Timestamp,
     mint::{
         MintOffer, MintOfferRecoveryData, MintRequest, MintRequestStatus, MintRequestStatusKind,
     },
@@ -8,11 +15,6 @@ use bcr_ebill_core::protocol::{
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, types::Text};
 use uuid::Uuid;
-
-use crate::{
-    Error, Result,
-    sql::{SumColumns, sum_from_db, timestamp_from_db, timestamp_to_db},
-};
 
 // SQL
 pub(crate) const EXISTS_FOR_BILL: &str = r#"
@@ -118,12 +120,8 @@ pub(crate) const SELECT_OFFER: &str = r#"
         mint_request_id,
         keyset_id,
         expiration_timestamp,
-
-        discounted_sum_amount,
-        discounted_sum_currency_code,
-        discounted_sum_currency_decimals,
-        discounted_sum_reference_exchange_rate,
-
+        discounted_amount,
+        discounted_amount_unit,
         proofs,
         proofs_spent,
         recovery_data
@@ -136,20 +134,14 @@ pub(crate) const INSERT_OFFER: &str = r#"
         mint_request_id,
         keyset_id,
         expiration_timestamp,
-
-        discounted_sum_amount,
-        discounted_sum_currency_code,
-        discounted_sum_currency_decimals,
-        discounted_sum_reference_exchange_rate,
-
+        discounted_amount,
+        discounted_amount_unit,
         proofs,
         proofs_spent,
         recovery_data
     )
     VALUES (
-        $1, $2, $3,
-        $4, $5, $6, $7,
-        $8, $9, $10
+        $1, $2, $3, $4, $5, $6, $7, $8
     )
     ON CONFLICT(mint_request_id) DO NOTHING
 "#;
@@ -192,10 +184,8 @@ pub(crate) struct MintOfferRow {
     pub mint_request_id: Text<Uuid>,
     pub keyset_id: String,
     pub expiration_timestamp: i64,
-    pub discounted_sum_amount: i64,
-    pub discounted_sum_currency_code: String,
-    pub discounted_sum_currency_decimals: i64,
-    pub discounted_sum_reference_exchange_rate: Text<ExchangeRate>,
+    pub discounted_amount: i64,
+    pub discounted_amount_unit: String,
     pub proofs: Option<Vec<u8>>,
     pub proofs_spent: bool,
     pub recovery_data: Option<Vec<u8>>,
@@ -307,16 +297,24 @@ impl TryFrom<MintOfferRow> for MintOffer {
             })
             .transpose()?;
 
+        let unit = CurrencyUnit::new(&row.discounted_amount_unit).map_err(|e| {
+            Error::InvalidData(format!("invalid persisted mint offer currency: {e}"))
+        })?;
+
+        validate_bill_currency(unit).map_err(|e| {
+            Error::InvalidData(format!("unsupported persisted mint offer currency: {e}"))
+        })?;
+
+        let discounted_amount = Amount {
+            amount: u64_from_db(row.discounted_amount, "mint discounted amount")?,
+            unit,
+        };
+
         Ok(Self {
             mint_request_id: row.mint_request_id.into_inner(),
             keyset_id: row.keyset_id,
             expiration_timestamp: timestamp_from_db(row.expiration_timestamp)?,
-            discounted_sum: sum_from_db(
-                row.discounted_sum_amount,
-                row.discounted_sum_currency_code,
-                row.discounted_sum_currency_decimals,
-                row.discounted_sum_reference_exchange_rate.into_inner(),
-            )?,
+            discounted_amount,
             proofs,
             proofs_spent: row.proofs_spent,
             recovery_data: recovery_data_from_json(recovery_data)?,
@@ -328,10 +326,8 @@ pub(crate) struct NewMintOffer {
     pub mint_request_id: Text<Uuid>,
     pub keyset_id: String,
     pub expiration_timestamp: i64,
-    pub discounted_sum_amount: i64,
-    pub discounted_sum_currency_code: String,
-    pub discounted_sum_currency_decimals: i64,
-    pub discounted_sum_reference_exchange_rate: Text<ExchangeRate>,
+    pub discounted_amount: i64,
+    pub discounted_amount_unit: String,
 }
 
 impl NewMintOffer {
@@ -339,17 +335,16 @@ impl NewMintOffer {
         mint_request_id: &Uuid,
         keyset_id: &str,
         expiration_timestamp: Timestamp,
-        discounted_sum: &Sum,
+        discounted_amount: &Amount,
     ) -> Result<Self> {
-        let sum = SumColumns::try_from(discounted_sum)?;
+        validate_bill_amount(discounted_amount)
+            .map_err(|e| Error::InvalidData(format!("invalid mint discounted amount: {e}")))?;
         Ok(Self {
             mint_request_id: Text(*mint_request_id),
             keyset_id: keyset_id.to_owned(),
             expiration_timestamp: timestamp_to_db(expiration_timestamp)?,
-            discounted_sum_amount: sum.amount,
-            discounted_sum_currency_code: sum.currency_code,
-            discounted_sum_currency_decimals: sum.currency_decimals,
-            discounted_sum_reference_exchange_rate: sum.reference_exchange_rate,
+            discounted_amount: u64_to_db(discounted_amount.amount, "mint discounted amount")?,
+            discounted_amount_unit: discounted_amount.unit.to_string().to_ascii_uppercase(),
         })
     }
 }

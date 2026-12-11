@@ -1,7 +1,6 @@
 use crate::{Error, Result};
 use bcr_ebill_core::protocol::{
-    Address, BlockId, City, Country, Currency, ExchangeRate, File, Name, PostalAddress, Sha256Hash,
-    Sum, Timestamp, Zip,
+    Address, BlockId, City, Country, File, Name, PostalAddress, Sha256Hash, Timestamp, Zip,
     blockchain::{bill::ContactType, identity::IdentityType},
 };
 use bitcoin::hashes::sha256::Hash as Sha256HexHash;
@@ -119,42 +118,6 @@ pub(crate) fn timestamp_from_db(value: i64) -> Result<Timestamp> {
     let value = u64_from_db(value, "timestamp")?;
     Timestamp::try_from(value)
         .map_err(|_| Error::InvalidData(format!("invalid timestamp: {value}")))
-}
-
-pub(crate) struct SumColumns {
-    pub amount: i64,
-    pub currency_code: String,
-    pub currency_decimals: i64,
-    pub reference_exchange_rate: Text<ExchangeRate>,
-}
-
-impl TryFrom<&Sum> for SumColumns {
-    type Error = Error;
-
-    fn try_from(sum: &Sum) -> Result<Self> {
-        Ok(Self {
-            amount: u64_to_db(sum.amount(), "sum amount")?,
-            currency_code: sum.currency().code().to_owned(),
-            currency_decimals: i64::from(sum.currency().decimals()),
-            reference_exchange_rate: Text(sum.reference_exchange_rate().clone()),
-        })
-    }
-}
-
-pub(crate) fn sum_from_db(
-    amount: i64,
-    currency_code: String,
-    currency_decimals: i64,
-    reference_exchange_rate: ExchangeRate,
-) -> Result<Sum> {
-    let amount = u64_from_db(amount, "sum amount")?;
-    let decimals = u8::try_from(currency_decimals).map_err(|_| {
-        Error::InvalidData(format!("invalid currency decimals: {currency_decimals}"))
-    })?;
-    let currency = Currency::new(&currency_code, decimals)
-        .map_err(|e| Error::InvalidData(format!("invalid persisted currency: {e}")))?;
-    Sum::new(amount, currency, reference_exchange_rate)
-        .map_err(|e| Error::InvalidData(format!("invalid persisted sum: {e}")))
 }
 
 pub(crate) fn block_id_to_db(value: BlockId) -> Result<i64> {

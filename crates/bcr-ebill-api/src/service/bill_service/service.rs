@@ -34,6 +34,7 @@ use bcr_ebill_core::protocol::blockchain::bill::chain::BillBlockPlaintextWrapper
 use bcr_ebill_core::protocol::blockchain::bill::payload_v2::{
     BillOfferToSellBlockDataV2, BillRequestRecourseBlockDataV2, BillRequestToPayBlockDataV2,
 };
+use bcr_ebill_core::protocol::blockchain::bill::validation::validate_mint_amount;
 use bcr_ebill_core::protocol::blockchain::bill::{
     BillBlockchain, BillHistory, BillIssueData, BillOpCode, BillValidateActionData,
     BillValidationActionMode, BitcreditBill, create_bill_to_share_with_external_party,
@@ -47,7 +48,6 @@ use bcr_ebill_core::protocol::money::as_sat;
 use bcr_ebill_core::protocol::money::{
     Amount, CurrencyUnit, checked_add_amounts, validate_bill_currency,
 };
-use bcr_ebill_core::protocol::money::{legacy_sat_amount, validate_bill_amount};
 use bcr_ebill_core::protocol::{BitcoinAddress, Email};
 use bcr_ebill_core::protocol::{BlockId, PublicKey};
 use bcr_ebill_core::{
@@ -367,6 +367,15 @@ impl BillService {
         Ok(())
     }
 
+    async fn get_mint_bill_amount(&self, bill_id: &BillId) -> Result<Amount> {
+        let chain = self.blockchain_store.get_chain(bill_id).await?;
+        let bill_keys = self.store.get_keys(bill_id).await?;
+        let issue = chain
+            .get_first_version_bill(&bill_keys)
+            .map_err(|e| Error::Protocol(e.into()))?;
+        Ok(issue.amount)
+    }
+
     /// Checks a given mint quote and updates the bill mint state, if there was a change
     pub(super) async fn check_mint_quote_and_update_bill_mint_state(
         &self,
@@ -406,6 +415,18 @@ impl BillService {
                         {
                             // keyset info is available
                             Ok(keyset) => {
+                                if keyset.id.to_string() != offer.keyset_id {
+                                    return Err(external::Error::from(
+                                        external::mint::Error::InvalidKeySetId,
+                                    )
+                                    .into());
+                                }
+                                if keyset.unit != offer.discounted_amount.unit {
+                                    return Err(external::Error::from(
+                                        external::mint::Error::CurrencyMismatch,
+                                    )
+                                    .into());
+                                }
                                 // fetch private key for requester
                                 let private_key = match self.identity_store.get_full().await {
                                     Ok(identity) => {
@@ -444,7 +465,10 @@ impl BillService {
                                 );
                                 // generate blinds
                                 let (blinded_messages, secrets, rs) =
-                                    external::mint::generate_blinds(&keyset, offer.discounted_sum)?;
+                                    external::mint::generate_blinds(
+                                        &keyset,
+                                        offer.discounted_amount,
+                                    )?;
                                 // persist recovery data in case something goes wrong after minting
                                 // getting here a second time for this offer will fail, which is OK
                                 // since it means that either minting, or proof creation failed and we can't
@@ -556,24 +580,55 @@ impl BillService {
                         expiration_date,
                         discounted,
                     } => {
-                        // if it's not already offered, set to offered and store the offer
-                        if !matches!(mint_request.status, MintRequestStatus::Offered) {
-                            // Update the request
-                            self.mint_store
-                                .update_request(
-                                    &mint_request.mint_request_id,
-                                    &MintRequestStatus::Offered,
-                                )
-                                .await?;
-                            // Store the offer
-                            self.mint_store
-                                .add_offer(
-                                    &mint_request.mint_request_id,
-                                    &keyset_id.to_string(),
-                                    Timestamp::from(expiration_date),
-                                    discounted.into(),
-                                )
-                                .await?;
+                        // Don't regress an already accepted request because of a stale quote status
+                        if matches!(
+                            mint_request.status,
+                            MintRequestStatus::Pending | MintRequestStatus::Offered
+                        ) {
+                            let request_id = &mint_request.mint_request_id;
+                            let stored_offer = self.mint_store.get_offer(request_id).await?;
+                            if stored_offer.is_none()
+                                || matches!(mint_request.status, MintRequestStatus::Pending)
+                            {
+                                let face_amount =
+                                    self.get_mint_bill_amount(&mint_request.bill_id).await?;
+                                let discounted_amount = Amount {
+                                    amount: discounted,
+                                    unit: face_amount.unit,
+                                };
+                                validate_mint_amount(&face_amount, &discounted_amount)?;
+                                let keyset_id = keyset_id.to_string();
+                                let expiration_timestamp = Timestamp::from(expiration_date);
+                                match stored_offer {
+                                    None => {
+                                        self.mint_store
+                                            .add_offer(
+                                                request_id,
+                                                &keyset_id,
+                                                expiration_timestamp,
+                                                discounted_amount,
+                                            )
+                                            .await?;
+                                    }
+
+                                    Some(offer) => {
+                                        // a previous attempt may have stored the offer but failed to update the request status
+                                        if offer.keyset_id != keyset_id
+                                            || offer.discounted_amount != discounted_amount
+                                            || offer.expiration_timestamp != expiration_timestamp
+                                        {
+                                            return Err(Error::Internal(
+                                                    "Stored mint offer does not match the returned quote".to_owned(),
+                                            ));
+                                        }
+                                    }
+                                }
+                                if !matches!(mint_request.status, MintRequestStatus::Offered) {
+                                    self.mint_store
+                                        .update_request(request_id, &MintRequestStatus::Offered)
+                                        .await?;
+                                }
+                            }
                         }
                     }
                     QuoteStatusReply::Accepted { .. } => {
@@ -1920,8 +1975,12 @@ impl BillServiceApi for BillService {
                 if offer.expiration_timestamp < timestamp {
                     return Err(Error::Validation(ValidationError::AcceptMintOfferExpired));
                 }
-                let discounted_amount = legacy_sat_amount(&offer.discounted_sum)?;
-                validate_bill_amount(&discounted_amount)?;
+                let face_amount = self.get_mint_bill_amount(&req.bill_id).await?;
+                let discounted_amount = offer.discounted_amount;
+                validate_mint_amount(&face_amount, &discounted_amount)?;
+
+                // Temporary restriction until production V2 writing and the new external Mint integration are enabled
+                as_sat(&face_amount)?;
                 // accept the offer
                 self.mint_client
                     .resolve_quote_for_mint(

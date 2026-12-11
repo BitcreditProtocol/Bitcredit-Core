@@ -1,10 +1,9 @@
 use crate::Result;
 use async_trait::async_trait;
-
 use bcr_common::core::{BillId, NodeId};
+use bcr_ebill_core::protocol::money::Amount;
 use bcr_ebill_core::{
     application::ServiceTraitBounds,
-    protocol::Sum,
     protocol::Timestamp,
     protocol::mint::{MintOffer, MintRequest, MintRequestStatus},
 };
@@ -63,7 +62,7 @@ pub trait MintStoreApi: ServiceTraitBounds {
         mint_request_id: &Uuid,
         keyset_id: &str,
         expiration_timestamp: Timestamp,
-        discounted_sum: Sum,
+        discounted_amount: Amount,
     ) -> Result<()>;
     /// Gets an offer by the mint request id
     async fn get_offer(&self, mint_request_id: &Uuid) -> Result<Option<MintOffer>>;

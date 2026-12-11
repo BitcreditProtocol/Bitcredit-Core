@@ -861,7 +861,7 @@ Object? _simplify(Object? value) {
       'mintRequestId': value.mintRequestId,
       'keysetId': value.keysetId,
       'expirationTimestamp': value.expirationTimestamp.toString(),
-      'discountedSum': value.discountedSum,
+      'discountedAmount': _simplify(value.discountedAmount),
       'proofsSpent': value.proofsSpent,
       'proofs': value.proofs,
     };

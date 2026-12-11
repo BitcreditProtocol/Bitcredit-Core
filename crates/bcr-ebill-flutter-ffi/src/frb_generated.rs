@@ -7333,14 +7333,15 @@ impl SseDecode for crate::ffi::data::mint::MintOfferFfi {
         let mut var_mintRequestId = <String>::sse_decode(deserializer);
         let mut var_keysetId = <String>::sse_decode(deserializer);
         let mut var_expirationTimestamp = <u64>::sse_decode(deserializer);
-        let mut var_discountedSum = <String>::sse_decode(deserializer);
+        let mut var_discountedAmount =
+            <crate::ffi::data::money::AmountFfi>::sse_decode(deserializer);
         let mut var_proofs = <Option<String>>::sse_decode(deserializer);
         let mut var_proofsSpent = <bool>::sse_decode(deserializer);
         return crate::ffi::data::mint::MintOfferFfi {
             mint_request_id: var_mintRequestId,
             keyset_id: var_keysetId,
             expiration_timestamp: var_expirationTimestamp,
-            discounted_sum: var_discountedSum,
+            discounted_amount: var_discountedAmount,
             proofs: var_proofs,
             proofs_spent: var_proofsSpent,
         };
@@ -11692,7 +11693,7 @@ impl flutter_rust_bridge::IntoDart for crate::ffi::data::mint::MintOfferFfi {
             self.mint_request_id.into_into_dart().into_dart(),
             self.keyset_id.into_into_dart().into_dart(),
             self.expiration_timestamp.into_into_dart().into_dart(),
-            self.discounted_sum.into_into_dart().into_dart(),
+            self.discounted_amount.into_into_dart().into_dart(),
             self.proofs.into_into_dart().into_dart(),
             self.proofs_spent.into_into_dart().into_dart(),
         ]
@@ -14907,7 +14908,7 @@ impl SseEncode for crate::ffi::data::mint::MintOfferFfi {
         <String>::sse_encode(self.mint_request_id, serializer);
         <String>::sse_encode(self.keyset_id, serializer);
         <u64>::sse_encode(self.expiration_timestamp, serializer);
-        <String>::sse_encode(self.discounted_sum, serializer);
+        <crate::ffi::data::money::AmountFfi>::sse_encode(self.discounted_amount, serializer);
         <Option<String>>::sse_encode(self.proofs, serializer);
         <bool>::sse_encode(self.proofs_spent, serializer);
     }

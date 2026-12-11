@@ -17,7 +17,6 @@ pub mod tests {
     use bcr_ebill_core::protocol::Email;
     use bcr_ebill_core::protocol::Name;
     use bcr_ebill_core::protocol::Sha256Hash;
-    use bcr_ebill_core::protocol::Sum;
     use bcr_ebill_core::protocol::Timestamp;
     use bcr_ebill_core::protocol::blockchain::bill::BitcreditBill;
     use bcr_ebill_core::protocol::money::sat_identity_rate;
@@ -140,7 +139,7 @@ pub mod tests {
                 mint_request_id: &Uuid,
                 keyset_id: &str,
                 expiration_timestamp: Timestamp,
-                discounted_sum: Sum,
+                discounted_amount: Amount,
             ) -> Result<()>;
             async fn get_offer(&self, mint_request_id: &Uuid) -> Result<Option<MintOffer>>;
             async fn dev_mode_reset_for_bill(&self, bill_id: &BillId) -> Result<()>;

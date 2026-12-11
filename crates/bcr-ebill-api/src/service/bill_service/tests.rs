@@ -6956,7 +6956,7 @@ async fn get_mint_state_baseline() {
             mint_request_id: get_uuid_v4(),
             keyset_id: "keyset_id".to_owned(),
             expiration_timestamp: test_ts(),
-            discounted_sum: Sum::new_sat(1500).unwrap(),
+            discounted_amount: sat_amount_test(1500),
             proofs: None,
             proofs_spent: false,
             recovery_data: None,
@@ -7103,7 +7103,7 @@ async fn accept_mint_offer_baseline() {
             mint_request_id: get_uuid_v4(),
             keyset_id: "keyset_id".to_owned(),
             expiration_timestamp: Timestamp::new(1731593938).unwrap(),
-            discounted_sum: Sum::new_sat(1500).unwrap(),
+            discounted_amount: sat_amount_test(1500),
             proofs: None,
             proofs_spent: false,
             recovery_data: None,
@@ -7275,9 +7275,17 @@ async fn check_mint_state_pending_offered() {
             Ok(QuoteStatusReply::Offered {
                 keyset_id: cdk02::Id::try_from("00c7b45973e5f0fc".to_owned()).unwrap(),
                 expiration_date: DateTimeUtc::UNIX_EPOCH,
-                discounted: bitcoin::Amount::default(),
+                discounted: 1500,
             })
         });
+    ctx.bill_blockchain_store
+        .expect_get_chain()
+        .returning(|_| Ok(get_genesis_chain(None)));
+    ctx.bill_store
+        .expect_get_keys()
+        .with(eq(bill_id_test()))
+        .returning(move |_| Ok(BcrKeys::from_private_key(&private_key_test())));
+    ctx.mint_store.expect_get_offer().returning(|_| Ok(None));
     let req_node_id = identity.identity.node_id.clone();
     ctx.mint_store
         .expect_get_requests_for_bill()
@@ -7296,6 +7304,7 @@ async fn check_mint_state_pending_offered() {
         .returning(|_, _| Ok(()));
     ctx.mint_store
         .expect_add_offer()
+        .withf(|_, _, _, amount| *amount == sat_amount_test(1500))
         .returning(|_, _, _, _| Ok(()));
 
     let service = get_service(ctx);
@@ -7360,7 +7369,9 @@ async fn check_mint_state_minting_enabled_proofs() {
         Ok(ecash::KeySet {
             id: ecash::Id::V1([0; 7]),
             unit: ecash::DEFAULT_CURRENCY_UNIT,
-            keys: std::collections::BTreeMap::default(),
+            keys: (0..15)
+                .map(|power| (1u64 << power, BcrKeys::new().pub_key()))
+                .collect(),
             final_expiry: None,
             active: Some(true),
             input_fee_ppk: 0,
@@ -7390,9 +7401,9 @@ async fn check_mint_state_minting_enabled_proofs() {
     ctx.mint_store.expect_get_offer().returning(|_| {
         Ok(Some(MintOffer {
             mint_request_id: get_uuid_v4(),
-            keyset_id: "keyset_id".to_owned(),
+            keyset_id: ecash::Id::V1([0; 7]).to_string(),
             expiration_timestamp: Timestamp::new(1731593938).unwrap(),
-            discounted_sum: Sum::new_sat(1500).unwrap(),
+            discounted_amount: sat_amount_test(1500),
             proofs: None,
             proofs_spent: false,
             recovery_data: None,
@@ -7435,7 +7446,7 @@ async fn check_mint_state_minting_enabled_check_spent() {
             mint_request_id: get_uuid_v4(),
             keyset_id: "keyset_id".to_owned(),
             expiration_timestamp: Timestamp::new(1731593938).unwrap(),
-            discounted_sum: Sum::new_sat(1500).unwrap(),
+            discounted_amount: sat_amount_test(1500),
             proofs: Some("proofs".into()),
             proofs_spent: false,
             recovery_data: None,

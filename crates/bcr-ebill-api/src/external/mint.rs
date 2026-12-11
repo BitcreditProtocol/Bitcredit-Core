@@ -8,7 +8,8 @@ use bcr_common::core::{BillId, keys::to_fee_and_amounts};
 use bcr_common::ecash::{self, ProofsMethods};
 use bcr_common::wallet;
 use bcr_common::wire::quotes::{ResolveOffer, StatusReply};
-use bcr_ebill_core::protocol::{BitcoinAddress, BlockId, Sha256Hash, Sum};
+use bcr_ebill_core::protocol::money::{Amount, validate_bill_amount};
+use bcr_ebill_core::protocol::{BitcoinAddress, BlockId, Sha256Hash};
 use bcr_ebill_core::{
     application::ServiceTraitBounds, protocol::DateTimeUtc, protocol::SecretKey,
     protocol::blockchain::bill::BillToShareWithExternalParty, protocol::crypto::BcrKeys,
@@ -79,6 +80,8 @@ pub enum Error {
     /// all errors originating from an alpha returning no betas
     #[error("External Mint No Betas Error")]
     NoBetas,
+    #[error("Mint keyset currency does not match the offered amount")]
+    CurrencyMismatch,
 }
 
 #[cfg(test)]
@@ -237,15 +240,26 @@ impl MintClientApi for MintClient {
             })?
             .node_id;
         let clowder_node_id = NodeId::new(clowder_id, self.config.bitcoin_network());
-        let currency = self
+        let keyset_info = self
             .client(mint_url)?
             .keyset_info(keyset.id.into())
             .await
             .map_err(|e| {
                 log::error!("Error getting keyset info from {mint_url}: {e}");
                 Error::mint_client("Could not retrieve keyset info", e)
-            })?
-            .unit;
+            })?;
+        if keyset_info.id != keyset.id {
+            return Err(Error::InvalidKeySetId.into());
+        }
+        if keyset_info.unit != keyset.unit {
+            return Err(Error::CurrencyMismatch.into());
+        }
+        let currency = keyset.unit;
+
+        let expected_outputs: Vec<_> = blinded_messages
+            .iter()
+            .map(|message| (message.keyset_id, message.amount))
+            .collect();
 
         // mint
         let blinded_signatures = self
@@ -256,6 +270,16 @@ impl MintClientApi for MintClient {
                 log::error!("Error minting at mint {mint_url}: {e}");
                 Error::mint_client("Could not mint bill", e)
             })?;
+
+        if blinded_signatures.len() != expected_outputs.len()
+            || blinded_signatures.iter().zip(expected_outputs.iter()).any(
+                |(signature, (id, amount))| {
+                    &signature.keyset_id != id || &signature.amount != amount
+                },
+            )
+        {
+            return Err(Error::ProofConstruction.into());
+        }
 
         // create proofs
         let cashu_keyset: cashu::KeySet = keyset.into();
@@ -440,13 +464,17 @@ impl MintClientApi for MintClient {
 
 pub fn generate_blinds(
     keyset: &ecash::KeySet,
-    discounted_amount: Sum,
+    discounted_amount: Amount,
 ) -> Result<(
     Vec<cashu::BlindedMessage>,
     Vec<cashu::secret::Secret>,
     Vec<cashu::SecretKey>,
 )> {
-    let amount = cashu::Amount::from(discounted_amount.as_sat());
+    validate_bill_amount(&discounted_amount).map_err(|_| Error::Amount)?;
+    if keyset.unit != discounted_amount.unit {
+        return Err(Error::CurrencyMismatch.into());
+    }
+    let amount = cashu::Amount::from(discounted_amount.amount);
     let amounts: Vec<cashu::Amount> = amount
         .split(&to_fee_and_amounts(keyset))
         .map_err(|_| Error::Amount)?;
@@ -506,7 +534,8 @@ pub enum QuoteStatusReply {
     Offered {
         keyset_id: cdk02::Id,
         expiration_date: DateTimeUtc,
-        discounted: bitcoin::Amount,
+        /// Nominal discounted amount in minor units of the currency of the bill associated with the quote
+        discounted: u64,
     },
     Accepted {
         keyset_id: cdk02::Id,
@@ -542,7 +571,7 @@ impl From<StatusReply> for QuoteStatusReply {
             } => QuoteStatusReply::Offered {
                 keyset_id,
                 expiration_date,
-                discounted: bitcoin::Amount::from_sat(discounted),
+                discounted,
             },
             StatusReply::Accepted { keyset_id, .. } => QuoteStatusReply::Accepted { keyset_id },
             StatusReply::Rejected { tstamp, .. } => QuoteStatusReply::Rejected { tstamp },
@@ -661,5 +690,76 @@ fn message_or_fallback(message: &str, fallback: &str) -> String {
         fallback.to_owned()
     } else {
         message.to_owned()
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    fn monetary_test_keyset(unit: ecash::CurrencyUnit) -> ecash::KeySet {
+        let public_key = BcrKeys::new().pub_key();
+        ecash::KeySet {
+            id: ecash::Id::V1([1; 7]),
+            unit,
+            keys: (0..15).map(|power| (1u64 << power, public_key)).collect(),
+            active: Some(true),
+            input_fee_ppk: 0,
+            final_expiry: None,
+        }
+    }
+
+    #[test]
+    fn mint_blinds_use_nominal_minor_units() {
+        for unit in [
+            ecash::CurrencyUnit::new("sat").unwrap(),
+            ecash::CurrencyUnit::new("usd").unwrap(),
+        ] {
+            let keyset = monetary_test_keyset(unit);
+            let discounted_amount = Amount { amount: 9500, unit };
+            let (messages, secrets, rs) = generate_blinds(&keyset, discounted_amount).unwrap();
+            let total: u64 = messages.iter().map(|message| message.amount.to_u64()).sum();
+            assert_eq!(total, discounted_amount.amount,);
+            assert_eq!(messages.len(), secrets.len());
+            assert_eq!(messages.len(), rs.len());
+            assert!(
+                messages
+                    .iter()
+                    .all(|message| { ecash::Id::from(message.keyset_id) == keyset.id })
+            );
+        }
+    }
+
+    #[test]
+    fn mint_blinds_reject_wrong_keyset_currency() {
+        let sat = ecash::CurrencyUnit::new("sat").unwrap();
+        let usd = ecash::CurrencyUnit::new("usd").unwrap();
+        for (keyset_unit, amount_unit) in [(sat, usd), (usd, sat)] {
+            let keyset = monetary_test_keyset(keyset_unit);
+            let result = generate_blinds(
+                &keyset,
+                Amount {
+                    amount: 9500,
+                    unit: amount_unit,
+                },
+            );
+            assert!(matches!(
+                result,
+                Err(super::super::Error::ExternalMintApi(
+                    Error::CurrencyMismatch,
+                )),
+            ));
+        }
+    }
+
+    #[test]
+    fn mint_blinds_reject_zero_amount() {
+        let unit = ecash::CurrencyUnit::new("usd").unwrap();
+        let keyset = monetary_test_keyset(unit);
+        let result = generate_blinds(&keyset, Amount { amount: 0, unit });
+        assert!(matches!(
+            result,
+            Err(crate::external::Error::ExternalMintApi(Error::Amount,)),
+        ));
     }
 }
