@@ -16,6 +16,7 @@ use bcr_ebill_core::protocol::blockchain::bill::{BillValidateActionData, Payment
 use bcr_ebill_core::protocol::crypto::btc::{
     calculate_tweak_hash_for_payment_request, get_combined_private_descriptor,
 };
+use bcr_ebill_core::protocol::money::legacy_nominal_amount;
 use bcr_ebill_core::protocol::{Date, ProtocolValidationError};
 use bcr_ebill_core::protocol::{EmailIdentityProofData, SignedIdentityProof, Sum};
 use bcr_ebill_core::{
@@ -102,7 +103,7 @@ impl BillService {
             drawer: drawer_contact,
             payee: payee_contact,
             endorsee: endorsee_contact,
-            sum: bill_first_version.sum,
+            amount: legacy_nominal_amount(&bill_first_version.sum)?,
             maturity_date: bill_first_version.maturity_date,
             issue_date: bill_first_version.issue_date,
             country_of_payment: bill_first_version.country_of_payment,
@@ -428,6 +429,9 @@ impl BillService {
                 if let OfferToSellWaitingForPayment::Yes(ref payment_info) =
                     offer_to_sell_waiting_for_payment_state
                 {
+                    let instruction = chain
+                        .get_payment_instruction(payment_info.block_id, bill_keys)
+                        .map_err(|e| Error::Protocol(e.into()))?;
                     // we're waiting, collect data
                     let payment_state = self
                         .store
@@ -468,7 +472,7 @@ impl BillService {
                         )
                         .await;
 
-                    let address_to_pay = payment_info.payment_address.clone();
+                    let address_to_pay = instruction.payment_address.clone();
 
                     // if we're payer, create pay action, if we're payee, create check payment action
                     if current_identity_node_id == buyer.node_id() {
@@ -478,10 +482,11 @@ impl BillService {
                                 seller: seller.clone(),
                                 state: BillCallerPaymentState {
                                     time_of_request: last_block.timestamp,
-                                    sum: payment_info.sum.clone(),
+                                    rated_amount: instruction.rated_amount,
+                                    settlement_amount: instruction.settlement_amount,
                                     address_to_pay: address_to_pay.clone(),
                                     status: PaymentStatus::Requested(last_block.timestamp),
-                                    payment_deadline: payment_info.buying_deadline_timestamp,
+                                    payment_deadline: instruction.payment_deadline,
                                     tx_id: tx_id.clone(),
                                     in_mempool,
                                     confirmations,
@@ -496,10 +501,11 @@ impl BillService {
                                 seller: seller.clone(),
                                 state: BillCallerPaymentState {
                                     time_of_request: last_block.timestamp,
-                                    sum: payment_info.sum.clone(),
+                                    rated_amount: instruction.rated_amount,
+                                    settlement_amount: instruction.settlement_amount,
                                     address_to_pay: address_to_pay.clone(),
                                     status: PaymentStatus::Requested(last_block.timestamp),
-                                    payment_deadline: payment_info.buying_deadline_timestamp,
+                                    payment_deadline: instruction.payment_deadline,
                                     tx_id: tx_id.clone(),
                                     in_mempool,
                                     confirmations,
@@ -514,12 +520,13 @@ impl BillService {
                         buyer,
                         payment_data: BillWaitingStatePaymentData {
                             time_of_request: last_block.timestamp,
-                            sum: payment_info.sum.clone(),
+                            rated_amount: instruction.rated_amount,
+                            settlement_amount: instruction.settlement_amount,
                             address_to_pay,
                             tx_id,
                             in_mempool,
                             confirmations,
-                            payment_deadline: buying_deadline_timestamp,
+                            payment_deadline: Some(instruction.payment_deadline),
                         },
                     }))
                 } else {
@@ -534,7 +541,12 @@ impl BillService {
                     // payment expired, we're not waiting anymore
                     None
                 } else {
-                    if let Some(address_to_pay) = req_to_pay_address {
+                    if req_to_pay_address.is_some() {
+                        let instruction = chain
+                            .get_payment_instruction(last_block.id, bill_keys)
+                            .map_err(|e| Error::Protocol(e.into()))?;
+
+                        let address_to_pay = instruction.payment_address.clone();
                         // we're waiting, collect data
                         is_waiting_for_req_to_pay = true;
                         let payment_state = self.store.get_payment_state(&bill.id).await?;
@@ -558,7 +570,8 @@ impl BillService {
                             }
                         }
 
-                        if let Some(payment_deadline) = payment_deadline_timestamp {
+                        if payment_deadline_timestamp.is_some() {
+                            let payment_deadline = instruction.payment_deadline;
                             // if we're payer, create pay action, if we're payee, create check payment action
                             if current_identity_node_id == bill.drawee.node_id {
                                 payment_actions.push(BillCallerPaymentAction::Pay(
@@ -567,7 +580,8 @@ impl BillService {
                                         payee: holder.clone(),
                                         state: BillCallerPaymentState {
                                             time_of_request: last_block.timestamp,
-                                            sum: bill.sum.clone(),
+                                            rated_amount: instruction.rated_amount,
+                                            settlement_amount: instruction.settlement_amount,
                                             address_to_pay: address_to_pay.clone(),
                                             status: PaymentStatus::Requested(last_block.timestamp),
                                             payment_deadline,
@@ -585,7 +599,8 @@ impl BillService {
                                         payee: holder.clone(),
                                         state: BillCallerPaymentState {
                                             time_of_request: last_block.timestamp,
-                                            sum: bill.sum.clone(),
+                                            rated_amount: instruction.rated_amount,
+                                            settlement_amount: instruction.settlement_amount,
                                             address_to_pay: address_to_pay.clone(),
                                             status: PaymentStatus::Requested(last_block.timestamp),
                                             payment_deadline,
@@ -605,12 +620,13 @@ impl BillService {
                                 payee: holder.clone(),
                                 payment_data: BillWaitingStatePaymentData {
                                     time_of_request: last_block.timestamp,
-                                    sum: bill.sum.clone(),
+                                    rated_amount: instruction.rated_amount,
+                                    settlement_amount: instruction.settlement_amount,
                                     address_to_pay,
                                     tx_id,
                                     in_mempool,
                                     confirmations,
-                                    payment_deadline: payment_deadline_timestamp,
+                                    payment_deadline: Some(instruction.payment_deadline),
                                 },
                             },
                         ))
@@ -629,6 +645,9 @@ impl BillService {
                 if let RecourseWaitingForPayment::Yes(ref payment_info) =
                     recourse_waiting_for_payment_state
                 {
+                    let instruction = chain
+                        .get_payment_instruction(payment_info.block_id, bill_keys)
+                        .map_err(|e| Error::Protocol(e.into()))?;
                     // we're waiting, collect data
                     let payment_state = self
                         .store
@@ -677,10 +696,11 @@ impl BillService {
                                 recoursee: recoursee.clone(),
                                 state: BillCallerPaymentState {
                                     time_of_request: last_block.timestamp,
-                                    sum: payment_info.sum.clone(),
-                                    address_to_pay: payment_info.payment_address.to_owned(),
+                                    rated_amount: instruction.rated_amount,
+                                    settlement_amount: instruction.settlement_amount,
+                                    address_to_pay: instruction.payment_address.clone(),
                                     status: PaymentStatus::Requested(last_block.timestamp),
-                                    payment_deadline: payment_info.recourse_deadline_timestamp,
+                                    payment_deadline: instruction.payment_deadline,
                                     tx_id: tx_id.clone(),
                                     in_mempool,
                                     confirmations,
@@ -695,10 +715,11 @@ impl BillService {
                                 recoursee: recoursee.clone(),
                                 state: BillCallerPaymentState {
                                     time_of_request: last_block.timestamp,
-                                    sum: payment_info.sum.clone(),
-                                    address_to_pay: payment_info.payment_address.to_owned(),
+                                    rated_amount: instruction.rated_amount,
+                                    settlement_amount: instruction.settlement_amount,
+                                    address_to_pay: instruction.payment_address.clone(),
                                     status: PaymentStatus::Requested(last_block.timestamp),
-                                    payment_deadline: payment_info.recourse_deadline_timestamp,
+                                    payment_deadline: instruction.payment_deadline,
                                     tx_id: tx_id.clone(),
                                     in_mempool,
                                     confirmations,
@@ -714,12 +735,13 @@ impl BillService {
                             recoursee,
                             payment_data: BillWaitingStatePaymentData {
                                 time_of_request: last_block.timestamp,
-                                sum: payment_info.sum.clone(),
-                                address_to_pay: payment_info.payment_address.to_owned(),
+                                rated_amount: instruction.rated_amount,
+                                settlement_amount: instruction.settlement_amount,
+                                address_to_pay: instruction.payment_address,
                                 tx_id,
                                 in_mempool,
                                 confirmations,
-                                payment_deadline: recourse_deadline_timestamp,
+                                payment_deadline: Some(instruction.payment_deadline),
                             },
                         },
                     ))
@@ -754,7 +776,8 @@ impl BillService {
                         seller: data.seller,
                         state: BillCallerPaymentState {
                             time_of_request: data.time_of_request,
-                            sum: data.sum,
+                            rated_amount: data.rated_amount,
+                            settlement_amount: data.settlement_amount,
                             address_to_pay: data.address_to_pay,
                             status: data.status,
                             payment_deadline: data.payment_deadline,
@@ -771,7 +794,8 @@ impl BillService {
                         payee: data.payee,
                         state: BillCallerPaymentState {
                             time_of_request: data.time_of_request,
-                            sum: data.sum,
+                            rated_amount: data.rated_amount,
+                            settlement_amount: data.settlement_amount,
                             address_to_pay: data.address_to_pay,
                             status: data.status,
                             payment_deadline: data.payment_deadline,
@@ -788,7 +812,8 @@ impl BillService {
                         recoursee: data.recoursee,
                         state: BillCallerPaymentState {
                             time_of_request: data.time_of_request,
-                            sum: data.sum,
+                            rated_amount: data.rated_amount,
+                            settlement_amount: data.settlement_amount,
                             address_to_pay: data.address_to_pay,
                             status: data.status,
                             payment_deadline: data.payment_deadline,
@@ -868,7 +893,7 @@ impl BillService {
             city_of_issuing: bill.city_of_issuing,
             country_of_payment: bill.country_of_payment,
             city_of_payment: bill.city_of_payment,
-            sum: bill.sum.clone(),
+            amount: bill.amount,
             files: bill.files,
             active_notification: None,
         };
@@ -941,10 +966,12 @@ impl BillService {
         {
             // we check for the payment expiration, not the request expiration
             // if the request expired, but the payment deadline hasn't, it's not a past payment
-            let (is_expired, payment_deadline, address_to_pay) = chain
-                .is_req_to_pay_block_payment_expired(req_to_pay, bill_keys, timestamp)
+            let instruction = chain
+                .get_payment_instruction(req_to_pay.id(), bill_keys)
                 .map_err(|e| Error::Protocol(e.into()))?;
-
+            let payment_deadline = instruction.payment_deadline;
+            let is_expired = timestamp.has_deadline_passed(&payment_deadline);
+            let address_to_pay = instruction.payment_address.clone();
             let is_rejected = chain.block_with_operation_code_exists(BillOpCode::RejectToPay);
 
             if is_paid || is_rejected || is_expired {
@@ -974,7 +1001,8 @@ impl BillService {
                     time_of_request: req_to_pay.timestamp,
                     payer: bill_parties.drawee.clone().into(),
                     payee: holder.clone().into(),
-                    sum: bill.sum.clone(),
+                    rated_amount: instruction.rated_amount,
+                    settlement_amount: instruction.settlement_amount,
                     address_to_pay,
                     private_descriptor_to_spend: descriptor_to_spend.clone(),
                     status: if is_paid {
@@ -1013,18 +1041,22 @@ impl BillService {
                 timestamp,
             )
             .map_err(|e| Error::Protocol(e.into()))?;
+
         for past_sell_payment in past_sell_payments {
-            let address_to_pay = past_sell_payment.0.payment_address;
+            let instruction = chain
+                .get_payment_instruction(past_sell_payment.0.block_id, bill_keys)
+                .map_err(|e| Error::Protocol(e.into()))?;
 
             result.push(PastPaymentResult::Sell(PastPaymentDataSell {
                 time_of_request: past_sell_payment.2,
                 buyer: past_sell_payment.0.buyer,
                 seller: past_sell_payment.0.seller,
-                sum: past_sell_payment.0.sum,
-                address_to_pay,
+                rated_amount: instruction.rated_amount,
+                settlement_amount: instruction.settlement_amount,
+                address_to_pay: instruction.payment_address,
                 private_descriptor_to_spend: Some(past_sell_payment.3),
                 status: past_sell_payment.1,
-                payment_deadline: past_sell_payment.0.buying_deadline_timestamp,
+                payment_deadline: instruction.payment_deadline,
             }));
         }
 
@@ -1038,16 +1070,22 @@ impl BillService {
                 timestamp,
             )
             .map_err(|e| Error::Protocol(e.into()))?;
+
         for past_recourse_payment in past_recourse_payments {
+            let instruction = chain
+                .get_payment_instruction(past_recourse_payment.0.block_id, bill_keys)
+                .map_err(|e| Error::Protocol(e.into()))?;
+
             result.push(PastPaymentResult::Recourse(PastPaymentDataRecourse {
                 time_of_request: past_recourse_payment.2,
                 recoursee: past_recourse_payment.0.recoursee.into(),
                 recourser: past_recourse_payment.0.recourser.into(),
-                sum: past_recourse_payment.0.sum,
-                address_to_pay: past_recourse_payment.0.payment_address,
+                rated_amount: instruction.rated_amount,
+                settlement_amount: instruction.settlement_amount,
+                address_to_pay: instruction.payment_address,
                 private_descriptor_to_spend: Some(past_recourse_payment.3),
                 status: past_recourse_payment.1,
-                payment_deadline: past_recourse_payment.0.recourse_deadline_timestamp,
+                payment_deadline: instruction.payment_deadline,
             }));
         }
 

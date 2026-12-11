@@ -25,7 +25,10 @@ pub mod transaction_test_utils;
 pub mod tests {
     use std::str::FromStr;
 
-    use bcr_common::core::{BillId, NodeId};
+    use bcr_common::{
+        core::{BillId, NodeId, amount::Amount},
+        ecash::DEFAULT_CURRENCY_UNIT,
+    };
     use bcr_ebill_core::{
         application::{
             bill::{
@@ -37,7 +40,7 @@ pub mod tests {
         },
         protocol::{
             Address, BitcoinAddress, City, Country, Date, Email, EmailIdentityProofData, Name,
-            OptionalPostalAddress, PostalAddress, PublicKey, SecretKey, SignedIdentityProof, Sum,
+            OptionalPostalAddress, PostalAddress, PublicKey, SecretKey, SignedIdentityProof,
             Timestamp,
             blockchain::{
                 bill::{
@@ -119,7 +122,10 @@ pub mod tests {
                 bitcoin::Network::Testnet,
             ))),
             endorsee: None,
-            sum: Sum::new_sat(1500).expect("sat works"),
+            amount: Amount {
+                amount: 1500,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
             maturity_date: Date::new("2025-03-15").unwrap(),
             issue_date: Date::new("2025-01-15").unwrap(),
             city_of_payment: City::new("Vienna").unwrap(),
@@ -151,7 +157,10 @@ pub mod tests {
                 city_of_issuing: City::new("Vienna").unwrap(),
                 country_of_payment: Country::AT,
                 city_of_payment: City::new("Vienna").unwrap(),
-                sum: Sum::new_sat(15000).expect("sat works"),
+                amount: Amount {
+                    amount: 15000,
+                    unit: DEFAULT_CURRENCY_UNIT,
+                },
                 files: vec![],
                 active_notification: None,
             },

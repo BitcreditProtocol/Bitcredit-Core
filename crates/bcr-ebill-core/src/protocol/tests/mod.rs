@@ -8,7 +8,6 @@ pub mod tests {
     use crate::protocol::Date;
     use crate::protocol::Email;
     use crate::protocol::Name;
-    use crate::protocol::Sum;
     use crate::protocol::Timestamp;
     use crate::protocol::Zip;
     use crate::protocol::base::identity_proof::EmailIdentityProofData;
@@ -21,7 +20,9 @@ pub mod tests {
     use crate::protocol::blockchain::identity::IdentityType;
     use crate::protocol::crypto::BcrKeys;
     use crate::protocol::{OptionalPostalAddress, PostalAddress};
+    use bcr_common::core::amount::Amount;
     use bcr_common::core::{BillId, NodeId};
+    use bcr_common::ecash::DEFAULT_CURRENCY_UNIT;
     use borsh::BorshDeserialize;
     use serde::{Deserialize, Serialize};
     use std::str::FromStr;
@@ -158,7 +159,10 @@ pub mod tests {
             drawer: empty_bill_identified_participant(),
             payee: valid_bill_participant(),
             endorsee: None,
-            sum: Sum::new_sat(500).expect("sat works"),
+            amount: Amount {
+                amount: 500,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
             maturity_date: Date::new("2099-11-12").unwrap(),
             issue_date: Date::new("2099-08-12").unwrap(),
             city_of_payment: City::new("Vienna").unwrap(),

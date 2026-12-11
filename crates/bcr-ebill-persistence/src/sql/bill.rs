@@ -26,6 +26,7 @@ use bcr_ebill_core::protocol::blockchain::bill::{
 };
 use bcr_ebill_core::protocol::blockchain::bill::{BillOpCode, ContactType};
 use bcr_ebill_core::protocol::crypto::btc::BtcDescriptor;
+use bcr_ebill_core::protocol::money::{Amount, RatedAmount};
 use bcr_ebill_core::protocol::{Address, City, PostalAddress, Zip};
 use bcr_ebill_core::protocol::{BitcoinAddress, Sha256Hash};
 use bcr_ebill_core::protocol::{BlockId, File};
@@ -360,7 +361,8 @@ impl From<&BillCurrentWaitingState> for BillCurrentWaitingStateDb {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BillWaitingStatePaymentDataDb {
     pub time_of_request: Timestamp,
-    pub sum: Sum,
+    pub rated_amount: RatedAmount,
+    pub settlement_amount: Amount,
     pub address_to_pay: BitcoinAddress,
     pub tx_id: Option<String>,
     pub in_mempool: bool,
@@ -372,7 +374,8 @@ impl From<BillWaitingStatePaymentDataDb> for BillWaitingStatePaymentData {
     fn from(value: BillWaitingStatePaymentDataDb) -> Self {
         Self {
             time_of_request: value.time_of_request,
-            sum: value.sum,
+            rated_amount: value.rated_amount,
+            settlement_amount: value.settlement_amount,
             address_to_pay: value.address_to_pay,
             tx_id: value.tx_id,
             in_mempool: value.in_mempool,
@@ -386,7 +389,8 @@ impl From<&BillWaitingStatePaymentData> for BillWaitingStatePaymentDataDb {
     fn from(value: &BillWaitingStatePaymentData) -> Self {
         Self {
             time_of_request: value.time_of_request,
-            sum: value.sum.clone(),
+            rated_amount: value.rated_amount,
+            settlement_amount: value.settlement_amount,
             address_to_pay: value.address_to_pay.clone(),
             tx_id: value.tx_id.clone(),
             in_mempool: value.in_mempool,
@@ -825,7 +829,7 @@ pub struct BillDataDb {
     pub city_of_issuing: City,
     pub country_of_payment: Country,
     pub city_of_payment: City,
-    pub sum: Sum,
+    pub amount: Amount,
     pub files: Vec<FileDb>,
 }
 
@@ -840,7 +844,7 @@ impl From<BillDataDb> for BillData {
             city_of_issuing: value.city_of_issuing,
             country_of_payment: value.country_of_payment,
             city_of_payment: value.city_of_payment,
-            sum: value.sum,
+            amount: value.amount,
             files: value.files.iter().map(|f| f.to_owned().into()).collect(),
             active_notification: None,
         }
@@ -858,7 +862,7 @@ impl From<&BillData> for BillDataDb {
             city_of_issuing: value.city_of_issuing.clone(),
             country_of_payment: value.country_of_payment.clone(),
             city_of_payment: value.city_of_payment.clone(),
-            sum: value.sum.clone(),
+            amount: value.amount,
             files: value.files.iter().map(|f| f.clone().into()).collect(),
         }
     }
@@ -1115,7 +1119,8 @@ impl From<&BillCallerPayment> for BillCallerPaymentDb {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BillCallerPaymentStateDb {
     pub time_of_request: Timestamp,
-    pub sum: Sum,
+    pub rated_amount: RatedAmount,
+    pub settlement_amount: Amount,
     pub address_to_pay: BitcoinAddress,
     pub private_descriptor_to_spend: Option<BtcDescriptor>,
     pub status: PaymentStatusDb,
@@ -1129,7 +1134,8 @@ impl From<BillCallerPaymentStateDb> for BillCallerPaymentState {
     fn from(value: BillCallerPaymentStateDb) -> Self {
         Self {
             time_of_request: value.time_of_request,
-            sum: value.sum,
+            rated_amount: value.rated_amount,
+            settlement_amount: value.settlement_amount,
             address_to_pay: value.address_to_pay,
             private_descriptor_to_spend: value.private_descriptor_to_spend,
             status: value.status.into(),
@@ -1145,15 +1151,13 @@ impl From<&BillCallerPaymentState> for BillCallerPaymentStateDb {
     fn from(value: &BillCallerPaymentState) -> Self {
         Self {
             time_of_request: value.time_of_request,
-            sum: value.sum.to_owned(),
-            address_to_pay: value.address_to_pay.to_owned(),
-            private_descriptor_to_spend: value
-                .private_descriptor_to_spend
-                .as_ref()
-                .map(|pd| pd.to_owned()),
+            rated_amount: value.rated_amount,
+            settlement_amount: value.settlement_amount,
+            address_to_pay: value.address_to_pay.clone(),
+            private_descriptor_to_spend: value.private_descriptor_to_spend.clone(),
             status: (&value.status).into(),
             payment_deadline: value.payment_deadline,
-            tx_id: value.tx_id.as_ref().map(|tx| tx.to_owned()),
+            tx_id: value.tx_id.clone(),
             in_mempool: value.in_mempool,
             confirmations: value.confirmations,
         }

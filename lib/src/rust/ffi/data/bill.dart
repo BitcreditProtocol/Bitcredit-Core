@@ -6,6 +6,7 @@
 import '../../frb_generated.dart';
 import '../data.dart';
 import 'contact.dart';
+import 'money.dart';
 import 'notification.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
@@ -176,8 +177,8 @@ sealed class BillCallerPaymentFfi with _$BillCallerPaymentFfi {
 
 class BillCallerPaymentStateFfi {
   final BigInt timeOfRequest;
-  final String currency;
-  final String sum;
+  final RatedAmountFfi ratedAmount;
+  final AmountFfi settlementAmount;
   final String addressToPay;
   final PaymentStatusFfi status;
   final BigInt paymentDeadline;
@@ -188,8 +189,8 @@ class BillCallerPaymentStateFfi {
 
   const BillCallerPaymentStateFfi({
     required this.timeOfRequest,
-    required this.currency,
-    required this.sum,
+    required this.ratedAmount,
+    required this.settlementAmount,
     required this.addressToPay,
     required this.status,
     required this.paymentDeadline,
@@ -202,8 +203,8 @@ class BillCallerPaymentStateFfi {
   @override
   int get hashCode =>
       timeOfRequest.hashCode ^
-      currency.hashCode ^
-      sum.hashCode ^
+      ratedAmount.hashCode ^
+      settlementAmount.hashCode ^
       addressToPay.hashCode ^
       status.hashCode ^
       paymentDeadline.hashCode ^
@@ -218,8 +219,8 @@ class BillCallerPaymentStateFfi {
       other is BillCallerPaymentStateFfi &&
           runtimeType == other.runtimeType &&
           timeOfRequest == other.timeOfRequest &&
-          currency == other.currency &&
-          sum == other.sum &&
+          ratedAmount == other.ratedAmount &&
+          settlementAmount == other.settlementAmount &&
           addressToPay == other.addressToPay &&
           status == other.status &&
           paymentDeadline == other.paymentDeadline &&
@@ -309,8 +310,7 @@ class BillDataFfi {
   final String cityOfIssuing;
   final String countryOfPayment;
   final String cityOfPayment;
-  final String currency;
-  final String sum;
+  final AmountFfi amount;
   final List<FileFfi> files;
   final NotificationFfi? activeNotification;
 
@@ -323,8 +323,7 @@ class BillDataFfi {
     required this.cityOfIssuing,
     required this.countryOfPayment,
     required this.cityOfPayment,
-    required this.currency,
-    required this.sum,
+    required this.amount,
     required this.files,
     this.activeNotification,
   });
@@ -339,8 +338,7 @@ class BillDataFfi {
       cityOfIssuing.hashCode ^
       countryOfPayment.hashCode ^
       cityOfPayment.hashCode ^
-      currency.hashCode ^
-      sum.hashCode ^
+      amount.hashCode ^
       files.hashCode ^
       activeNotification.hashCode;
 
@@ -357,8 +355,7 @@ class BillDataFfi {
           cityOfIssuing == other.cityOfIssuing &&
           countryOfPayment == other.countryOfPayment &&
           cityOfPayment == other.cityOfPayment &&
-          currency == other.currency &&
-          sum == other.sum &&
+          amount == other.amount &&
           files == other.files &&
           activeNotification == other.activeNotification;
 }
@@ -996,8 +993,8 @@ class BillWaitingForSellStateFfi {
 
 class BillWaitingStatePaymentDataFfi {
   final BigInt timeOfRequest;
-  final String currency;
-  final String sum;
+  final RatedAmountFfi ratedAmount;
+  final AmountFfi settlementAmount;
   final String addressToPay;
   final String? txId;
   final bool inMempool;
@@ -1006,8 +1003,8 @@ class BillWaitingStatePaymentDataFfi {
 
   const BillWaitingStatePaymentDataFfi({
     required this.timeOfRequest,
-    required this.currency,
-    required this.sum,
+    required this.ratedAmount,
+    required this.settlementAmount,
     required this.addressToPay,
     this.txId,
     required this.inMempool,
@@ -1018,8 +1015,8 @@ class BillWaitingStatePaymentDataFfi {
   @override
   int get hashCode =>
       timeOfRequest.hashCode ^
-      currency.hashCode ^
-      sum.hashCode ^
+      ratedAmount.hashCode ^
+      settlementAmount.hashCode ^
       addressToPay.hashCode ^
       txId.hashCode ^
       inMempool.hashCode ^
@@ -1032,8 +1029,8 @@ class BillWaitingStatePaymentDataFfi {
       other is BillWaitingStatePaymentDataFfi &&
           runtimeType == other.runtimeType &&
           timeOfRequest == other.timeOfRequest &&
-          currency == other.currency &&
-          sum == other.sum &&
+          ratedAmount == other.ratedAmount &&
+          settlementAmount == other.settlementAmount &&
           addressToPay == other.addressToPay &&
           txId == other.txId &&
           inMempool == other.inMempool &&
@@ -1161,8 +1158,7 @@ class BitcreditBillPayload {
   final String maturityDate;
   final String payee;
   final String drawee;
-  final String sum;
-  final String currency;
+  final AmountFfi amount;
   final String countryOfPayment;
   final String cityOfPayment;
   final List<String> fileUploadIds;
@@ -1175,8 +1171,7 @@ class BitcreditBillPayload {
     required this.maturityDate,
     required this.payee,
     required this.drawee,
-    required this.sum,
-    required this.currency,
+    required this.amount,
     required this.countryOfPayment,
     required this.cityOfPayment,
     required this.fileUploadIds,
@@ -1191,8 +1186,7 @@ class BitcreditBillPayload {
       maturityDate.hashCode ^
       payee.hashCode ^
       drawee.hashCode ^
-      sum.hashCode ^
-      currency.hashCode ^
+      amount.hashCode ^
       countryOfPayment.hashCode ^
       cityOfPayment.hashCode ^
       fileUploadIds.hashCode;
@@ -1209,8 +1203,7 @@ class BitcreditBillPayload {
           maturityDate == other.maturityDate &&
           payee == other.payee &&
           drawee == other.drawee &&
-          sum == other.sum &&
-          currency == other.currency &&
+          amount == other.amount &&
           countryOfPayment == other.countryOfPayment &&
           cityOfPayment == other.cityOfPayment &&
           fileUploadIds == other.fileUploadIds;
@@ -1423,8 +1416,7 @@ class LightBitcreditBillFfi {
   final LightBillParticipantFfi payee;
   final LightBillParticipantFfi? endorsee;
   final NotificationFfi? activeNotification;
-  final String sum;
-  final String currency;
+  final AmountFfi amount;
   final String issueDate;
   final BigInt timeOfDrawing;
   final BigInt timeOfMaturity;
@@ -1437,8 +1429,7 @@ class LightBitcreditBillFfi {
     required this.payee,
     this.endorsee,
     this.activeNotification,
-    required this.sum,
-    required this.currency,
+    required this.amount,
     required this.issueDate,
     required this.timeOfDrawing,
     required this.timeOfMaturity,
@@ -1453,8 +1444,7 @@ class LightBitcreditBillFfi {
       payee.hashCode ^
       endorsee.hashCode ^
       activeNotification.hashCode ^
-      sum.hashCode ^
-      currency.hashCode ^
+      amount.hashCode ^
       issueDate.hashCode ^
       timeOfDrawing.hashCode ^
       timeOfMaturity.hashCode ^
@@ -1471,8 +1461,7 @@ class LightBitcreditBillFfi {
           payee == other.payee &&
           endorsee == other.endorsee &&
           activeNotification == other.activeNotification &&
-          sum == other.sum &&
-          currency == other.currency &&
+          amount == other.amount &&
           issueDate == other.issueDate &&
           timeOfDrawing == other.timeOfDrawing &&
           timeOfMaturity == other.timeOfMaturity &&
@@ -1599,8 +1588,8 @@ class PastPaymentDataPaymentFfi {
   final BigInt timeOfRequest;
   final BillIdentParticipantFfi payer;
   final BillParticipantFfi payee;
-  final String currency;
-  final String sum;
+  final RatedAmountFfi ratedAmount;
+  final AmountFfi settlementAmount;
   final String addressToPay;
   final String? privateDescriptorToSpend;
   final PaymentStatusFfi status;
@@ -1609,8 +1598,8 @@ class PastPaymentDataPaymentFfi {
     required this.timeOfRequest,
     required this.payer,
     required this.payee,
-    required this.currency,
-    required this.sum,
+    required this.ratedAmount,
+    required this.settlementAmount,
     required this.addressToPay,
     this.privateDescriptorToSpend,
     required this.status,
@@ -1621,8 +1610,8 @@ class PastPaymentDataPaymentFfi {
       timeOfRequest.hashCode ^
       payer.hashCode ^
       payee.hashCode ^
-      currency.hashCode ^
-      sum.hashCode ^
+      ratedAmount.hashCode ^
+      settlementAmount.hashCode ^
       addressToPay.hashCode ^
       privateDescriptorToSpend.hashCode ^
       status.hashCode;
@@ -1635,8 +1624,8 @@ class PastPaymentDataPaymentFfi {
           timeOfRequest == other.timeOfRequest &&
           payer == other.payer &&
           payee == other.payee &&
-          currency == other.currency &&
-          sum == other.sum &&
+          ratedAmount == other.ratedAmount &&
+          settlementAmount == other.settlementAmount &&
           addressToPay == other.addressToPay &&
           privateDescriptorToSpend == other.privateDescriptorToSpend &&
           status == other.status;
@@ -1646,8 +1635,8 @@ class PastPaymentDataRecourseFfi {
   final BigInt timeOfRequest;
   final BillParticipantFfi recourser;
   final BillIdentParticipantFfi recoursee;
-  final String currency;
-  final String sum;
+  final RatedAmountFfi ratedAmount;
+  final AmountFfi settlementAmount;
   final String addressToPay;
   final String? privateDescriptorToSpend;
   final PaymentStatusFfi status;
@@ -1656,8 +1645,8 @@ class PastPaymentDataRecourseFfi {
     required this.timeOfRequest,
     required this.recourser,
     required this.recoursee,
-    required this.currency,
-    required this.sum,
+    required this.ratedAmount,
+    required this.settlementAmount,
     required this.addressToPay,
     this.privateDescriptorToSpend,
     required this.status,
@@ -1668,8 +1657,8 @@ class PastPaymentDataRecourseFfi {
       timeOfRequest.hashCode ^
       recourser.hashCode ^
       recoursee.hashCode ^
-      currency.hashCode ^
-      sum.hashCode ^
+      ratedAmount.hashCode ^
+      settlementAmount.hashCode ^
       addressToPay.hashCode ^
       privateDescriptorToSpend.hashCode ^
       status.hashCode;
@@ -1682,8 +1671,8 @@ class PastPaymentDataRecourseFfi {
           timeOfRequest == other.timeOfRequest &&
           recourser == other.recourser &&
           recoursee == other.recoursee &&
-          currency == other.currency &&
-          sum == other.sum &&
+          ratedAmount == other.ratedAmount &&
+          settlementAmount == other.settlementAmount &&
           addressToPay == other.addressToPay &&
           privateDescriptorToSpend == other.privateDescriptorToSpend &&
           status == other.status;
@@ -1693,8 +1682,8 @@ class PastPaymentDataSellFfi {
   final BigInt timeOfRequest;
   final BillParticipantFfi buyer;
   final BillParticipantFfi seller;
-  final String currency;
-  final String sum;
+  final RatedAmountFfi ratedAmount;
+  final AmountFfi settlementAmount;
   final String addressToPay;
   final String? privateDescriptorToSpend;
   final PaymentStatusFfi status;
@@ -1703,8 +1692,8 @@ class PastPaymentDataSellFfi {
     required this.timeOfRequest,
     required this.buyer,
     required this.seller,
-    required this.currency,
-    required this.sum,
+    required this.ratedAmount,
+    required this.settlementAmount,
     required this.addressToPay,
     this.privateDescriptorToSpend,
     required this.status,
@@ -1715,8 +1704,8 @@ class PastPaymentDataSellFfi {
       timeOfRequest.hashCode ^
       buyer.hashCode ^
       seller.hashCode ^
-      currency.hashCode ^
-      sum.hashCode ^
+      ratedAmount.hashCode ^
+      settlementAmount.hashCode ^
       addressToPay.hashCode ^
       privateDescriptorToSpend.hashCode ^
       status.hashCode;
@@ -1729,8 +1718,8 @@ class PastPaymentDataSellFfi {
           timeOfRequest == other.timeOfRequest &&
           buyer == other.buyer &&
           seller == other.seller &&
-          currency == other.currency &&
-          sum == other.sum &&
+          ratedAmount == other.ratedAmount &&
+          settlementAmount == other.settlementAmount &&
           addressToPay == other.addressToPay &&
           privateDescriptorToSpend == other.privateDescriptorToSpend &&
           status == other.status;

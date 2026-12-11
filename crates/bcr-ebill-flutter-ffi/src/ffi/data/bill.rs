@@ -1,3 +1,4 @@
+use super::money::{AmountFfi, RatedAmountFfi};
 use bcr_ebill_core::{
     application::{
         bill::{
@@ -42,9 +43,7 @@ pub struct BitcreditBillPayload {
     pub maturity_date: String,
     pub payee: String,
     pub drawee: String,
-    pub sum: String,
-    #[allow(unused)]
-    pub currency: String,
+    pub amount: AmountFfi,
     pub country_of_payment: String,
     pub city_of_payment: String,
     pub file_upload_ids: Vec<String>,
@@ -380,8 +379,8 @@ impl From<BillCurrentWaitingState> for BillCurrentWaitingStateFfi {
 #[derive(Debug, Clone)]
 pub struct BillWaitingStatePaymentDataFfi {
     pub time_of_request: u64,
-    pub currency: String,
-    pub sum: String,
+    pub rated_amount: RatedAmountFfi,
+    pub settlement_amount: AmountFfi,
     pub address_to_pay: String,
     pub tx_id: Option<String>,
     pub in_mempool: bool,
@@ -391,10 +390,10 @@ pub struct BillWaitingStatePaymentDataFfi {
 
 impl From<BillWaitingStatePaymentData> for BillWaitingStatePaymentDataFfi {
     fn from(val: BillWaitingStatePaymentData) -> Self {
-        BillWaitingStatePaymentDataFfi {
+        Self {
             time_of_request: val.time_of_request.inner(),
-            currency: val.sum.currency().code().to_owned(),
-            sum: val.sum.as_sat_string(),
+            rated_amount: val.rated_amount.into(),
+            settlement_amount: val.settlement_amount.into(),
             address_to_pay: val.address_to_pay.assume_checked().to_string(),
             tx_id: val.tx_id,
             in_mempool: val.in_mempool,
@@ -610,8 +609,7 @@ pub struct BillDataFfi {
     pub city_of_issuing: String,
     pub country_of_payment: String,
     pub city_of_payment: String,
-    pub currency: String,
-    pub sum: String,
+    pub amount: AmountFfi,
     pub files: Vec<FileFfi>,
     pub active_notification: Option<NotificationFfi>,
 }
@@ -627,8 +625,7 @@ impl From<BillData> for BillDataFfi {
             city_of_issuing: val.city_of_issuing.to_string(),
             country_of_payment: val.country_of_payment.to_string(),
             city_of_payment: val.city_of_payment.to_string(),
-            currency: val.sum.currency().code().to_owned(),
-            sum: val.sum.as_sat_string(),
+            amount: val.amount.into(),
             files: val.files.into_iter().map(|f| f.into()).collect(),
             active_notification: val.active_notification.map(|an| an.into()),
         }
@@ -801,15 +798,15 @@ impl From<BillCallerPayment> for BillCallerPaymentFfi {
 #[derive(Debug, Clone)]
 pub struct BillCallerPaymentStateFfi {
     pub time_of_request: u64,
-    pub currency: String,
-    pub sum: String,
+    pub rated_amount: RatedAmountFfi,
+    pub settlement_amount: AmountFfi,
     pub address_to_pay: String,
     pub status: PaymentStatusFfi,
     pub payment_deadline: u64,
     pub tx_id: Option<String>,
     pub in_mempool: bool,
     pub confirmations: u64,
-    // only set if we're receiver
+    // Only set if we're receiver
     pub private_descriptor_to_spend: Option<String>,
 }
 
@@ -817,8 +814,8 @@ impl From<BillCallerPaymentState> for BillCallerPaymentStateFfi {
     fn from(value: BillCallerPaymentState) -> Self {
         Self {
             time_of_request: value.time_of_request.inner(),
-            currency: value.sum.currency().code().to_owned(),
-            sum: value.sum.as_sat_string(),
+            rated_amount: value.rated_amount.into(),
+            settlement_amount: value.settlement_amount.into(),
             address_to_pay: value.address_to_pay.assume_checked().to_string(),
             status: value.status.into(),
             payment_deadline: value.payment_deadline.inner(),
@@ -918,8 +915,7 @@ pub struct LightBitcreditBillFfi {
     pub payee: LightBillParticipantFfi,
     pub endorsee: Option<LightBillParticipantFfi>,
     pub active_notification: Option<NotificationFfi>,
-    pub sum: String,
-    pub currency: String,
+    pub amount: AmountFfi,
     pub issue_date: String,
     pub time_of_drawing: u64,
     pub time_of_maturity: u64,
@@ -935,8 +931,7 @@ impl From<LightBitcreditBillResult> for LightBitcreditBillFfi {
             payee: val.payee.into(),
             endorsee: val.endorsee.map(|e| e.into()),
             active_notification: val.active_notification.map(|n| n.into()),
-            currency: val.sum.currency().code().to_owned(),
-            sum: val.sum.as_sat_string(),
+            amount: val.amount.into(),
             issue_date: val.issue_date.to_string(),
             time_of_drawing: val.time_of_drawing.inner(),
             time_of_maturity: val.time_of_maturity.inner(),
@@ -1200,8 +1195,8 @@ pub struct PastPaymentDataSellFfi {
     pub time_of_request: u64,
     pub buyer: BillParticipantFfi,
     pub seller: BillParticipantFfi,
-    pub currency: String,
-    pub sum: String,
+    pub rated_amount: RatedAmountFfi,
+    pub settlement_amount: AmountFfi,
     pub address_to_pay: String,
     pub private_descriptor_to_spend: Option<String>,
     pub status: PaymentStatusFfi,
@@ -1213,8 +1208,8 @@ impl From<PastPaymentDataSell> for PastPaymentDataSellFfi {
             time_of_request: val.time_of_request.inner(),
             buyer: val.buyer.into(),
             seller: val.seller.into(),
-            currency: val.sum.currency().code().to_owned(),
-            sum: val.sum.as_sat_string(),
+            rated_amount: val.rated_amount.into(),
+            settlement_amount: val.settlement_amount.into(),
             address_to_pay: val.address_to_pay.assume_checked().to_string(),
             private_descriptor_to_spend: val.private_descriptor_to_spend.map(|d| d.to_string()),
             status: val.status.into(),
@@ -1227,8 +1222,8 @@ pub struct PastPaymentDataPaymentFfi {
     pub time_of_request: u64,
     pub payer: BillIdentParticipantFfi,
     pub payee: BillParticipantFfi,
-    pub currency: String,
-    pub sum: String,
+    pub rated_amount: RatedAmountFfi,
+    pub settlement_amount: AmountFfi,
     pub address_to_pay: String,
     pub private_descriptor_to_spend: Option<String>,
     pub status: PaymentStatusFfi,
@@ -1239,8 +1234,8 @@ impl From<PastPaymentDataPayment> for PastPaymentDataPaymentFfi {
             time_of_request: val.time_of_request.inner(),
             payer: val.payer.into(),
             payee: val.payee.into(),
-            currency: val.sum.currency().code().to_owned(),
-            sum: val.sum.as_sat_string(),
+            rated_amount: val.rated_amount.into(),
+            settlement_amount: val.settlement_amount.into(),
             address_to_pay: val.address_to_pay.assume_checked().to_string(),
             private_descriptor_to_spend: val.private_descriptor_to_spend.map(|d| d.to_string()),
             status: val.status.into(),
@@ -1253,8 +1248,8 @@ pub struct PastPaymentDataRecourseFfi {
     pub time_of_request: u64,
     pub recourser: BillParticipantFfi,
     pub recoursee: BillIdentParticipantFfi,
-    pub currency: String,
-    pub sum: String,
+    pub rated_amount: RatedAmountFfi,
+    pub settlement_amount: AmountFfi,
     pub address_to_pay: String,
     pub private_descriptor_to_spend: Option<String>,
     pub status: PaymentStatusFfi,
@@ -1266,8 +1261,8 @@ impl From<PastPaymentDataRecourse> for PastPaymentDataRecourseFfi {
             time_of_request: val.time_of_request.inner(),
             recourser: val.recourser.into(),
             recoursee: val.recoursee.into(),
-            currency: val.sum.currency().code().to_owned(),
-            sum: val.sum.as_sat_string(),
+            rated_amount: val.rated_amount.into(),
+            settlement_amount: val.settlement_amount.into(),
             address_to_pay: val.address_to_pay.assume_checked().to_string(),
             private_descriptor_to_spend: val.private_descriptor_to_spend.map(|d| d.to_string()),
             status: val.status.into(),
@@ -1337,6 +1332,5 @@ pub struct BillsSearchFilter {
     pub date_range: Option<DateRange>,
     pub role: BillsFilterRoleFfi,
     pub participants: Vec<String>,
-    #[allow(unused)]
     pub currency: String,
 }

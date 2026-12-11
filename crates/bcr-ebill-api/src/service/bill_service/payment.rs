@@ -2,6 +2,8 @@ use super::Result;
 use super::service::BillService;
 use crate::service::bill_service::{BillAction, BillServiceApi};
 use bcr_common::core::{BillId, NodeId};
+use bcr_ebill_core::protocol::blockchain::bill::BillBlockchain;
+use bcr_ebill_core::protocol::money::as_sat;
 use bcr_ebill_core::{
     application::{
         bill::PaymentState,
@@ -13,8 +15,7 @@ use bcr_ebill_core::{
         blockchain::{
             Blockchain,
             bill::{
-                BillOpCode, BitcreditBill, OfferToSellWaitingForPayment, RecourseWaitingForPayment,
-                block::BillRequestToPayBlockData,
+                BillOpCode, OfferToSellWaitingForPayment, RecourseWaitingForPayment,
                 participant::{BillAnonParticipant, BillIdentParticipant, BillParticipant},
             },
             identity::IdentityType,
@@ -30,15 +31,11 @@ impl BillService {
     pub(super) async fn check_bill_payment(
         &self,
         bill_id: &BillId,
-        identity: &Identity,
+        _identity: &Identity,
     ) -> Result<()> {
         info!("Checking bill payment for {bill_id}");
         let chain = self.blockchain_store.get_chain(bill_id).await?;
         let bill_keys = self.store.get_keys(bill_id).await?;
-        let contacts = self.contact_store.get_map().await?;
-        let bill = self
-            .get_last_version_bill(&chain, &bill_keys, identity, &contacts)
-            .await?;
 
         if chain.block_with_operation_code_exists(BillOpCode::RequestRecourse) {
             // if the bill is in recourse, we don't have to check payment anymore
@@ -49,20 +46,19 @@ impl BillService {
         if let Some(req_to_pay_block) =
             chain.get_last_version_block_with_op_code(BillOpCode::RequestToPay)
         {
-            let Ok(block_data) =
-                req_to_pay_block.get_decrypted_block::<BillRequestToPayBlockData>(&bill_keys)
-            else {
-                log::error!(
-                    "Error checking bill payment for {bill_id} - could not decrypt req to pay block data"
-                );
-                return Ok(());
+            let instruction = match chain.get_payment_instruction(req_to_pay_block.id, &bill_keys) {
+                Ok(instruction) => instruction,
+                Err(e) => {
+                    log::error!(
+                        "Error checking bill payment for {bill_id} - could not read payment instruction: {e}"
+                    );
+                    return Ok(());
+                }
             };
+            let settlement_sats = as_sat(&instruction.settlement_amount)?;
             match self
                 .bitcoin_client
-                .check_payment_for_address(
-                    &block_data.payment_data.payment_address,
-                    bill.sum.as_sat(),
-                )
+                .check_payment_for_address(&instruction.payment_address, settlement_sats)
                 .await
             {
                 Ok(payment_state) => {
@@ -88,7 +84,8 @@ impl BillService {
                         self.store.invalidate_bill_in_cache(bill_id).await?;
                         // the bill is paid now - trigger notification
                         if let PaymentState::PaidConfirmed(_) = payment_state
-                            && let Err(e) = self.trigger_is_paid_notification(&bill).await
+                            && let Err(e) =
+                                self.trigger_is_paid_notification(&chain, &bill_keys).await
                         {
                             log::error!("Could not send is-paid notification for {bill_id}: {e}");
                         }
@@ -105,25 +102,35 @@ impl BillService {
         Ok(())
     }
 
-    async fn trigger_is_paid_notification(&self, last_version_bill: &BitcreditBill) -> Result<()> {
-        let holder_node_id = last_version_bill
+    async fn trigger_is_paid_notification(
+        &self,
+        chain: &BillBlockchain,
+        bill_keys: &BcrKeys,
+    ) -> Result<()> {
+        let issue = chain
+            .get_first_version_bill(bill_keys)
+            .map_err(|e| super::Error::Protocol(e.into()))?;
+        let parties = chain
+            .get_bill_parties(bill_keys, &issue)
+            .map_err(|e| super::Error::Protocol(e.into()))?;
+        let holder_node_id = parties
             .endorsee
             .as_ref()
-            .map(|e| e.node_id())
-            .unwrap_or_else(|| last_version_bill.payee.node_id());
+            .map(|endorsee| endorsee.node_id())
+            .unwrap_or_else(|| parties.payee.node_id());
         log::debug!(
             "BillPaid notification: bill_id={} recipient={}",
-            last_version_bill.id,
-            holder_node_id
+            issue.id,
+            holder_node_id,
         );
         self.transport_service
             .notification_transport()
             .create_local_bill_notification(
                 &holder_node_id,
-                &last_version_bill.id,
+                &issue.id,
                 BillEventType::BillPaid,
                 Some(ActionType::CheckBill),
-                Some(last_version_bill.sum.clone()),
+                Some(issue.sum),
             )
             .await?;
         Ok(())
@@ -142,10 +149,19 @@ impl BillService {
         if let Ok(RecourseWaitingForPayment::Yes(payment_info)) =
             chain.is_last_request_to_recourse_block_waiting_for_payment(&bill_keys, now)
         {
+            let instruction = match chain.get_payment_instruction(payment_info.block_id, &bill_keys)
+            {
+                Ok(instruction) => instruction,
+                Err(e) => {
+                    log::error!("Error checking recourse payment for {bill_id}: {e}");
+                    return Ok(());
+                }
+            };
+            let settlement_sats = as_sat(&instruction.settlement_amount)?;
             // check if paid
             if let Ok(payment_state) = self
                 .bitcoin_client
-                .check_payment_for_address(&payment_info.payment_address, payment_info.sum.as_sat())
+                .check_payment_for_address(&instruction.payment_address, settlement_sats)
                 .await
             {
                 let should_update = match self
@@ -265,10 +281,20 @@ impl BillService {
         if let Ok(OfferToSellWaitingForPayment::Yes(payment_info)) =
             chain.is_last_offer_to_sell_block_waiting_for_payment(&bill_keys, now)
         {
+            let instruction = match chain.get_payment_instruction(payment_info.block_id, &bill_keys)
+            {
+                Ok(instruction) => instruction,
+                Err(e) => {
+                    log::error!("Error checking offer to sell payment for {bill_id}: {e}");
+                    return Ok(());
+                }
+            };
+
+            let settlement_sats = as_sat(&instruction.settlement_amount)?;
             // check if paid
             if let Ok(payment_state) = self
                 .bitcoin_client
-                .check_payment_for_address(&payment_info.payment_address, payment_info.sum.as_sat())
+                .check_payment_for_address(&instruction.payment_address, settlement_sats)
                 .await
             {
                 let should_update = match self

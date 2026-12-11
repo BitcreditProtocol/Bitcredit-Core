@@ -1,4 +1,5 @@
 use super::super::Result;
+use super::BillPaymentInstruction;
 use super::SellPaymentInfo;
 use super::block::require_supported_payload_version;
 use super::block::{
@@ -6,6 +7,13 @@ use super::block::{
     BillIssueBlockData, BillMintBlockData, BillOfferToSellBlockData, BillParticipantBlockData,
     BillRecourseBlockData, BillRejectBlockData, BillRequestRecourseBlockData,
     BillRequestToAcceptBlockData, BillRequestToPayBlockData, BillSellBlockData, HolderFromBlock,
+};
+use super::payload_v2::{
+    BillAcceptBlockDataV2, BillEndorseBlockDataV2, BillRecourseBlockDataV2, BillRejectBlockDataV2,
+    BillRejectToBuyBlockDataV2, BillRequestToAcceptBlockDataV2, BillSellBlockDataV2,
+};
+use super::payload_v2::{
+    BillOfferToSellBlockDataV2, BillRequestRecourseBlockDataV2, BillRequestToPayBlockDataV2,
 };
 use super::{BillOpCode, RecourseWaitingForPayment};
 use super::{OfferToSellWaitingForPayment, RecoursePaymentInfo};
@@ -28,6 +36,8 @@ use borsh_derive::{BorshDeserialize, BorshSerialize};
 use log::error;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+
+use crate::protocol::BlockId;
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct BillParties {
@@ -76,7 +86,7 @@ impl BillBlockPlaintextWrapper {
                 }))
             }
             BillOpCode::Endorse => {
-                let block: BillEndorseBlockData = self.decode_payload()?;
+                let block: BillEndorseBlockDataV2 = self.decode_payload()?;
                 Ok(Some(HolderFromBlock {
                     holder: block.endorsee,
                     signer: block.endorser,
@@ -92,7 +102,7 @@ impl BillBlockPlaintextWrapper {
                 }))
             }
             BillOpCode::Sell => {
-                let block: BillSellBlockData = self.decode_payload()?;
+                let block: BillSellBlockDataV2 = self.decode_payload()?;
                 Ok(Some(HolderFromBlock {
                     holder: block.buyer,
                     signer: block.seller,
@@ -100,7 +110,7 @@ impl BillBlockPlaintextWrapper {
                 }))
             }
             BillOpCode::Recourse => {
-                let block: BillRecourseBlockData = self.decode_payload()?;
+                let block: BillRecourseBlockDataV2 = self.decode_payload()?;
                 Ok(Some(HolderFromBlock {
                     holder: BillParticipantBlockData::Ident(block.recoursee),
                     signer: block.recourser,
@@ -131,7 +141,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::Endorse => {
-                let block_data: BillEndorseBlockData = self.decode_payload()?;
+                let block_data: BillEndorseBlockDataV2 = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     Some(block_data.endorsee.into()),
@@ -153,7 +163,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::RequestToAccept => {
-                let block_data: BillRequestToAcceptBlockData = self.decode_payload()?;
+                let block_data: BillRequestToAcceptBlockDataV2 = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -164,7 +174,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::Accept => {
-                let block_data: BillAcceptBlockData = self.decode_payload()?;
+                let block_data: BillAcceptBlockDataV2 = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -200,7 +210,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::Sell => {
-                let block_data: BillSellBlockData = self.decode_payload()?;
+                let block_data: BillSellBlockDataV2 = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     Some(block_data.buyer.into()),
@@ -211,7 +221,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::RejectToAccept => {
-                let block_data: BillRejectBlockData = self.decode_payload()?;
+                let block_data: BillRejectBlockDataV2 = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -225,7 +235,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::RejectToPay => {
-                let block_data: BillRejectBlockData = self.decode_payload()?;
+                let block_data: BillRejectBlockDataV2 = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -239,7 +249,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::RejectToPayRecourse => {
-                let block_data: BillRejectBlockData = self.decode_payload()?;
+                let block_data: BillRejectBlockDataV2 = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -253,7 +263,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::RejectToBuy => {
-                let block_data: BillRejectToBuyBlockData = self.decode_payload()?;
+                let block_data: BillRejectToBuyBlockDataV2 = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     None,
@@ -275,7 +285,7 @@ impl BillBlockPlaintextWrapper {
                 )
             }
             BillOpCode::Recourse => {
-                let block_data: BillRecourseBlockData = self.decode_payload()?;
+                let block_data: BillRecourseBlockDataV2 = self.decode_payload()?;
                 BillHistoryBlock::new(
                     &self.block,
                     Some(BillParticipantBlockData::Ident(block_data.recoursee).into()),
@@ -409,7 +419,7 @@ pub fn get_bill_parties_from_chain_with_plaintext(
         Some((
             block_id,
             endorse_plaintext_wrapper
-                .decode_payload::<BillEndorseBlockData>()?
+                .decode_payload::<BillEndorseBlockDataV2>()?
                 .endorsee,
         ))
     } else {
@@ -443,7 +453,7 @@ pub fn get_bill_parties_from_chain_with_plaintext(
         Some((
             block_id,
             sell_plaintext_wrapper
-                .decode_payload::<BillSellBlockData>()?
+                .decode_payload::<BillSellBlockDataV2>()?
                 .buyer,
         ))
     } else {
@@ -461,7 +471,7 @@ pub fn get_bill_parties_from_chain_with_plaintext(
             block_id,
             BillParticipantBlockData::Ident(
                 recourse_plaintext_wrapper
-                    .decode_payload::<BillRecourseBlockData>()?
+                    .decode_payload::<BillRecourseBlockDataV2>()?
                     .recoursee,
             ),
         ))
@@ -874,6 +884,85 @@ impl BillBlockchain {
             .any(|block| matches!(block.op_code, BillOpCode::Sell | BillOpCode::Endorse))
     }
 
+    /// Returns the BTC payment instruction for a specific payment request in this chain by block_id
+    /// Legacy payloads keep their original settlement semantics
+    /// V2 payloads use the recorded settlement
+    pub fn get_payment_instruction(
+        &self,
+        block_id: BlockId,
+        bill_keys: &BcrKeys,
+    ) -> Result<BillPaymentInstruction> {
+        let block = self
+            .blocks()
+            .iter()
+            .find(|block| block.id() == block_id)
+            .ok_or(Error::BlockInvalid)?;
+        let op_code = block.op_code();
+        if !matches!(
+            op_code,
+            BillOpCode::RequestToPay | BillOpCode::OfferToSell | BillOpCode::RequestRecourse
+        ) {
+            return Err(Error::InvalidBlockOp);
+        }
+
+        let version = block.payload_version()?;
+        require_supported_payload_version(op_code, version)?;
+        match version {
+            1 => {
+                let payment_data = match op_code {
+                    BillOpCode::RequestToPay => {
+                        block
+                            .get_decrypted_block::<BillRequestToPayBlockData>(bill_keys)?
+                            .payment_data
+                    }
+                    BillOpCode::OfferToSell => {
+                        block
+                            .get_decrypted_block::<BillOfferToSellBlockData>(bill_keys)?
+                            .payment_data
+                    }
+                    BillOpCode::RequestRecourse => {
+                        block
+                            .get_decrypted_block::<BillRequestRecourseBlockData>(bill_keys)?
+                            .payment_data
+                    }
+                    _ => return Err(Error::InvalidBlockOp),
+                };
+                let settlement_sats = if matches!(op_code, BillOpCode::RequestToPay) {
+                    // Legacy bill payments use the original Issue amount
+                    let issue: BillIssueBlockData =
+                        self.get_first_block().get_decrypted_block(bill_keys)?;
+                    issue.sum.as_sat()
+                } else {
+                    // Legacy sell and recourse payments use the amount of their offer/request
+                    payment_data.sum.as_sat()
+                };
+                BillPaymentInstruction::from_legacy(payment_data, settlement_sats)
+            }
+            2 => {
+                let payment_data = match op_code {
+                    BillOpCode::RequestToPay => {
+                        block
+                            .get_decrypted_block::<BillRequestToPayBlockDataV2>(bill_keys)?
+                            .payment_data
+                    }
+                    BillOpCode::OfferToSell => {
+                        block
+                            .get_decrypted_block::<BillOfferToSellBlockDataV2>(bill_keys)?
+                            .payment_data
+                    }
+                    BillOpCode::RequestRecourse => {
+                        block
+                            .get_decrypted_block::<BillRequestRecourseBlockDataV2>(bill_keys)?
+                            .payment_data
+                    }
+                    _ => return Err(Error::InvalidBlockOp),
+                };
+                BillPaymentInstruction::from_v2(payment_data)
+            }
+            version => Err(Error::UnsupportedBlockPayloadVersion { version }),
+        }
+    }
+
     /// Checks if the req to pay of the given block is expired, returning the result and
     /// the payment deadline
     pub fn is_req_to_pay_block_payment_expired(
@@ -904,12 +993,12 @@ impl BillBlockchain {
     /// the deadline
     pub fn is_req_to_accept_block_expired(
         &self,
-        req_to_pay: &BillBlock,
+        req_to_accept: &BillBlock,
         bill_keys: &BcrKeys,
         current_timestamp: Timestamp,
     ) -> Result<(bool, Timestamp)> {
-        let block_data_decrypted: BillRequestToAcceptBlockData =
-            req_to_pay.get_decrypted_block(bill_keys)?;
+        let block_data_decrypted: BillRequestToAcceptBlockDataV2 =
+            req_to_accept.get_decrypted_block(bill_keys)?;
         let deadline = block_data_decrypted.acceptance_deadline_timestamp;
         if current_timestamp.has_deadline_passed(&deadline) {
             return Ok((true, deadline));
@@ -1091,7 +1180,7 @@ impl BillBlockchain {
                     }
                 }
                 BillOpCode::Endorse => {
-                    let block: BillEndorseBlockData = block.get_decrypted_block(bill_keys)?;
+                    let block: BillEndorseBlockDataV2 = block.get_decrypted_block(bill_keys)?;
                     if let BillParticipantBlockData::Ident(ref data) = block.endorsee {
                         ident_nodes.insert(data.node_id.clone());
                     }
@@ -1109,7 +1198,7 @@ impl BillBlockchain {
                     }
                 }
                 BillOpCode::RequestToAccept => {
-                    let block: BillRequestToAcceptBlockData =
+                    let block: BillRequestToAcceptBlockDataV2 =
                         block.get_decrypted_block(bill_keys)?;
                     if let BillParticipantBlockData::Ident(ref data) = block.requester {
                         ident_nodes.insert(data.node_id.clone());
@@ -1131,7 +1220,7 @@ impl BillBlockchain {
                     }
                 }
                 BillOpCode::Sell => {
-                    let block: BillSellBlockData = block.get_decrypted_block(bill_keys)?;
+                    let block: BillSellBlockDataV2 = block.get_decrypted_block(bill_keys)?;
                     if let BillParticipantBlockData::Ident(ref data) = block.buyer {
                         ident_nodes.insert(data.node_id.clone());
                     }
@@ -1140,7 +1229,7 @@ impl BillBlockchain {
                     }
                 }
                 BillOpCode::RejectToBuy => {
-                    let block: BillRejectToBuyBlockData = block.get_decrypted_block(bill_keys)?;
+                    let block: BillRejectToBuyBlockDataV2 = block.get_decrypted_block(bill_keys)?;
                     if let BillParticipantBlockData::Ident(ref data) = block.rejecter {
                         ident_nodes.insert(data.node_id.clone());
                     }
@@ -1155,7 +1244,7 @@ impl BillBlockchain {
                     ident_nodes.insert(block.recoursee.node_id.clone());
                 }
                 BillOpCode::Recourse => {
-                    let block: BillRecourseBlockData = block.get_decrypted_block(bill_keys)?;
+                    let block: BillRecourseBlockDataV2 = block.get_decrypted_block(bill_keys)?;
                     if let BillParticipantBlockData::Ident(ref data) = block.recourser {
                         ident_nodes.insert(data.node_id.clone());
                     }
@@ -1163,13 +1252,13 @@ impl BillBlockchain {
                     ident_nodes.insert(block.recoursee.node_id.clone());
                 }
                 BillOpCode::Accept => {
-                    let block: BillAcceptBlockData = block.get_decrypted_block(bill_keys)?;
+                    let block: BillAcceptBlockDataV2 = block.get_decrypted_block(bill_keys)?;
                     ident_nodes.insert(block.accepter.node_id.clone());
                 }
                 BillOpCode::RejectToAccept
                 | BillOpCode::RejectToPay
                 | BillOpCode::RejectToPayRecourse => {
-                    let block: BillRejectBlockData = block.get_decrypted_block(bill_keys)?;
+                    let block: BillRejectBlockDataV2 = block.get_decrypted_block(bill_keys)?;
                     ident_nodes.insert(block.rejecter.node_id.clone());
                 }
             }
@@ -1321,7 +1410,7 @@ impl BillBlockchain {
             Some((
                 endorse_block_encrypted.id,
                 endorse_block_encrypted
-                    .get_decrypted_block::<BillEndorseBlockData>(bill_keys)?
+                    .get_decrypted_block::<BillEndorseBlockDataV2>(bill_keys)?
                     .endorsee,
             ))
         } else {
@@ -1345,7 +1434,7 @@ impl BillBlockchain {
             Some((
                 sell_block_encrypted.id,
                 sell_block_encrypted
-                    .get_decrypted_block::<BillSellBlockData>(bill_keys)?
+                    .get_decrypted_block::<BillSellBlockDataV2>(bill_keys)?
                     .buyer,
             ))
         } else {
@@ -1358,7 +1447,7 @@ impl BillBlockchain {
                 recourse_block_encrypted.id,
                 BillParticipantBlockData::Ident(
                     recourse_block_encrypted
-                        .get_decrypted_block::<BillRecourseBlockData>(bill_keys)?
+                        .get_decrypted_block::<BillRecourseBlockDataV2>(bill_keys)?
                         .recoursee,
                 ),
             ))
@@ -1472,6 +1561,7 @@ mod tests {
             tests::get_baseline_identity,
         },
         constants::DAY_IN_SECS,
+        money::legacy_sat_sum_for_write,
         tests::tests::{
             bill_id_test, bill_identified_participant_only_node_id, bill_participant_only_node_id,
             empty_bitcredit_bill, get_bill_keys, private_key_test, signed_identity_proof_test,
@@ -1517,7 +1607,8 @@ mod tests {
         let identity = get_baseline_identity();
 
         let chain = BillBlockchain::new(
-            &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+            &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+                .unwrap(),
             identity.1,
             None,
             BcrKeys::from_private_key(&private_key_test()),
@@ -1534,7 +1625,8 @@ mod tests {
         let identity = get_baseline_identity();
 
         let mut chain = BillBlockchain::new(
-            &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+            &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+                .unwrap(),
             identity.1,
             None,
             BcrKeys::from_private_key(&private_key_test()),
@@ -1555,7 +1647,8 @@ mod tests {
         let identity = get_baseline_identity();
 
         let mut chain = BillBlockchain::new(
-            &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+            &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+                .unwrap(),
             identity.1,
             None,
             BcrKeys::from_private_key(&private_key_test()),
@@ -1584,7 +1677,8 @@ mod tests {
         let identity = get_baseline_identity();
 
         let mut chain = BillBlockchain::new(
-            &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+            &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+                .unwrap(),
             identity.1,
             None,
             BcrKeys::from_private_key(&private_key_test()),
@@ -1623,7 +1717,8 @@ mod tests {
         ));
 
         let mut chain = BillBlockchain::new(
-            &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+            &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+                .unwrap(),
             identity.1,
             None,
             BcrKeys::from_private_key(&private_key_test()),
@@ -1661,7 +1756,8 @@ mod tests {
         let identity = get_baseline_identity();
 
         let mut chain = BillBlockchain::new(
-            &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+            &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+                .unwrap(),
             identity.1,
             None,
             BcrKeys::from_private_key(&private_key_test()),
@@ -1688,7 +1784,8 @@ mod tests {
         let identity = get_baseline_identity();
 
         let mut chain = BillBlockchain::new(
-            &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+            &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+                .unwrap(),
             identity.1,
             None,
             BcrKeys::from_private_key(&private_key_test()),
@@ -1715,12 +1812,13 @@ mod tests {
     fn test_get_serialized_chain_with_plaintext() {
         let bill = empty_bitcredit_bill();
         let bill_maturity_date = bill.maturity_date.clone();
-        let bill_sum = bill.sum.clone();
+        let bill_amount = bill.amount;
         let bill_id = bill.id.clone();
         let bill_keys = get_bill_keys();
         let identity = get_baseline_identity();
         let mut chain = BillBlockchain::new(
-            &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+            &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+                .unwrap(),
             identity.1.clone(),
             None,
             BcrKeys::from_private_key(&bill_keys.get_private_key()),
@@ -1889,7 +1987,10 @@ mod tests {
             .get_bill_data()
             .unwrap();
         assert_eq!(bill_data.id, bill_id);
-        assert_eq!(bill_data.sum, bill_sum);
+        assert_eq!(
+            bill_data.sum,
+            legacy_sat_sum_for_write(&bill_amount).unwrap()
+        );
         assert_eq!(bill_data.maturity_date, bill_maturity_date);
 
         let second = chain_with_plaintext.as_ref().unwrap()[1].clone();
@@ -1931,7 +2032,8 @@ mod tests {
         let bill_keys = get_bill_keys();
         let identity = get_baseline_identity();
         let mut chain = BillBlockchain::new(
-            &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+            &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+                .unwrap(),
             identity.1.clone(),
             None,
             BcrKeys::from_private_key(&bill_keys.get_private_key()),
@@ -2002,7 +2104,8 @@ mod tests {
         let bill_keys = get_bill_keys();
         let identity = get_baseline_identity();
         let mut chain = BillBlockchain::new(
-            &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+            &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+                .unwrap(),
             identity.1.clone(),
             None,
             BcrKeys::from_private_key(&bill_keys.get_private_key()),

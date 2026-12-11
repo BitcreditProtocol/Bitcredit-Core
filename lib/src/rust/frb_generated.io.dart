@@ -19,6 +19,7 @@ import 'ffi/data/company.dart';
 import 'ffi/data/contact.dart';
 import 'ffi/data/identity.dart';
 import 'ffi/data/mint.dart';
+import 'ffi/data/money.dart';
 import 'ffi/data/notification.dart';
 import 'ffi/error.dart';
 import 'frb_generated.dart';
@@ -56,6 +57,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AcceptCompanyInvitePayload dco_decode_accept_company_invite_payload(
     dynamic raw,
   );
+
+  @protected
+  AmountFfi dco_decode_amount_ffi(dynamic raw);
 
   @protected
   ApproveContactSharePayload dco_decode_approve_contact_share_payload(
@@ -683,6 +687,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EndorsementsResponse dco_decode_endorsements_response(dynamic raw);
 
   @protected
+  ExchangeRateFfi dco_decode_exchange_rate_ffi(dynamic raw);
+
+  @protected
   double dco_decode_f_64(dynamic raw);
 
   @protected
@@ -1080,6 +1087,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PropagationStatusFfi dco_decode_propagation_status_ffi(dynamic raw);
 
   @protected
+  RatedAmountFfi dco_decode_rated_amount_ffi(dynamic raw);
+
+  @protected
   RejectActionBillPayload dco_decode_reject_action_bill_payload(dynamic raw);
 
   @protected
@@ -1186,6 +1196,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AcceptCompanyInvitePayload sse_decode_accept_company_invite_payload(
     SseDeserializer deserializer,
   );
+
+  @protected
+  AmountFfi sse_decode_amount_ffi(SseDeserializer deserializer);
 
   @protected
   ApproveContactSharePayload sse_decode_approve_contact_share_payload(
@@ -1981,6 +1994,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ExchangeRateFfi sse_decode_exchange_rate_ffi(SseDeserializer deserializer);
+
+  @protected
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
@@ -2482,6 +2498,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RatedAmountFfi sse_decode_rated_amount_ffi(SseDeserializer deserializer);
+
+  @protected
   RejectActionBillPayload sse_decode_reject_action_bill_payload(
     SseDeserializer deserializer,
   );
@@ -2628,6 +2647,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     AcceptCompanyInvitePayload self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_amount_ffi(AmountFfi self, SseSerializer serializer);
 
   @protected
   void sse_encode_approve_contact_share_payload(
@@ -3575,6 +3597,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_exchange_rate_ffi(
+    ExchangeRateFfi self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
@@ -4195,6 +4223,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_propagation_status_ffi(
     PropagationStatusFfi self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_rated_amount_ffi(
+    RatedAmountFfi self,
     SseSerializer serializer,
   );
 

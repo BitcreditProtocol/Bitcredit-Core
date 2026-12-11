@@ -231,7 +231,9 @@ impl NotificationHandlerApi for LoggingEventHandler {
 pub mod test_utils {
     use async_trait::async_trait;
     use bcr_common::cashu::{self};
+    use bcr_common::core::amount::Amount;
     use bcr_common::core::{BillId, NodeId};
+    use bcr_common::ecash::DEFAULT_CURRENCY_UNIT;
     use bcr_ebill_api::external::mint::MintClientApi;
     use bcr_ebill_api::external::mint::{QuoteStatusReply, ResolveMintOffer};
     use bcr_ebill_core::application::company::{
@@ -256,7 +258,7 @@ pub mod test_utils {
     };
     use bcr_ebill_core::protocol::{
         Address, BlockId, City, Country, Date, Email, Identification, Name, OptionalPostalAddress,
-        PostalAddress, SecretKey, Sum, Timestamp,
+        PostalAddress, SecretKey, Timestamp,
         blockchain::bill::participant::{BillIdentParticipant, BillParticipant},
         blockchain::{
             BlockchainType,
@@ -983,7 +985,8 @@ pub mod test_utils {
     pub fn get_genesis_chain(bill: Option<BitcreditBill>) -> BillBlockchain {
         let bill = bill.unwrap_or(get_baseline_bill(&bill_id_test()));
         BillBlockchain::new(
-            &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+            &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+                .unwrap(),
             get_baseline_identity().key_pair,
             None,
             BcrKeys::from_private_key(&private_key_test()),
@@ -1013,7 +1016,10 @@ pub mod test_utils {
             drawer: empty_bill_identified_participant(),
             payee: BillParticipant::Ident(empty_bill_identified_participant()),
             endorsee: None,
-            sum: Sum::new_sat(500).expect("sat works"),
+            amount: Amount {
+                amount: 500,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
             maturity_date: Date::new("2099-11-12").unwrap(),
             issue_date: Date::new("2099-08-12").unwrap(),
             city_of_payment: City::new("Vienna").unwrap(),

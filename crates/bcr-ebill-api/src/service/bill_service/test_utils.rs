@@ -18,6 +18,7 @@ use crate::{
         signed_identity_proof_test, test_cfg, test_ts, valid_payment_address_testnet,
     },
 };
+use bcr_common::{core::amount::Amount, ecash::DEFAULT_CURRENCY_UNIT};
 use bcr_ebill_core::protocol::{Sha256Hash, blockchain::BlockchainType, event::EventType};
 use bcr_ebill_core::{
     application::bill::{
@@ -116,7 +117,10 @@ pub fn get_baseline_cached_bill(id: BillId) -> BitcreditBillResult {
             city_of_issuing: City::new("Vienna").unwrap(),
             country_of_payment: Country::AT,
             city_of_payment: City::new("Vienna").unwrap(),
-            sum: Sum::new_sat(15000).expect("sat works"),
+            amount: Amount {
+                amount: 15000,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
             files: vec![],
             active_notification: None,
         },
@@ -192,7 +196,13 @@ pub fn get_baseline_bill(bill_id: &BillId) -> BitcreditBill {
 pub fn get_genesis_chain(bill: Option<BitcreditBill>) -> BillBlockchain {
     let bill = bill.unwrap_or(get_baseline_bill(&bill_id_test()));
     BillBlockchain::new(
-        &BillIssueBlockData::from(bill, None, test_ts() - 15, signed_identity_proof_test()),
+        &BillIssueBlockData::try_from_bill(
+            bill,
+            None,
+            test_ts() - 15,
+            signed_identity_proof_test(),
+        )
+        .unwrap(),
         get_baseline_identity().key_pair,
         None,
         BcrKeys::from_private_key(&private_key_test()),

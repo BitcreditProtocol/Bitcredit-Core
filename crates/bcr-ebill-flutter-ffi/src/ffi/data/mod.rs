@@ -31,6 +31,7 @@ pub mod company;
 pub mod contact;
 pub mod identity;
 pub mod mint;
+pub mod money;
 pub mod notification;
 
 #[derive(Debug, Clone)]
@@ -110,7 +111,7 @@ pub struct OverviewBalanceResponse {
 
 #[derive(Debug, Clone)]
 pub struct BalanceResponse {
-    pub sum: String,
+    pub amount: money::AmountFfi,
 }
 
 #[derive(Debug, Clone)]
@@ -127,7 +128,7 @@ pub struct CurrencyResponse {
 pub struct BtcAddressAndSumPayload {
     pub bill_id: String,
     pub address: String,
-    pub sum: String,
+    pub settlement_amount: money::AmountFfi,
 }
 
 #[derive(Debug, Clone)]

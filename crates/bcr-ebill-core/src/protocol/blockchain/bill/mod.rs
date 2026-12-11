@@ -14,9 +14,7 @@ pub mod validation;
 
 pub use block::BillBlock;
 pub use block::ContactType;
-use block::{BillIdentParticipantBlockData, BillRecourseReasonBlockData};
 pub use chain::BillBlockchain;
-use uuid::Uuid;
 
 use crate::protocol::City;
 use crate::protocol::Country;
@@ -24,17 +22,23 @@ use crate::protocol::Currency;
 use crate::protocol::Date;
 use crate::protocol::File;
 use crate::protocol::PostalAddress;
+use crate::protocol::ProtocolValidationError;
 use crate::protocol::blockchain::Block;
 use crate::protocol::blockchain::bill::block::BillPaymentBlockData;
 use crate::protocol::blockchain::bill::participant::BillIdentParticipant;
 use crate::protocol::blockchain::bill::participant::BillParticipant;
 use crate::protocol::blockchain::bill::participant::PastEndorsee;
 use crate::protocol::blockchain::bill::participant::SignedBy;
+use crate::protocol::money::{Amount, RatedAmount, as_sat, sat_identity_rate};
 use crate::protocol::{
     BitcoinAddress, BlockId, PublicKey, SchnorrSignature, SecretKey, Sha256Hash, Sum, Timestamp,
     blockchain::{Result, bill::block::BillParticipantBlockData},
     crypto::{self, BcrKeys},
 };
+use bcr_common::ecash::DEFAULT_CURRENCY_UNIT;
+use block::{BillIdentParticipantBlockData, BillRecourseReasonBlockData};
+use payload_v2::BillPaymentBlockDataV2;
+use uuid::Uuid;
 
 #[derive(
     BorshSerialize,
@@ -97,6 +101,46 @@ pub struct RecoursePaymentInfo {
     pub reason: BillRecourseReasonBlockData,
     pub block_id: BlockId,
     pub recourse_deadline_timestamp: Timestamp,
+}
+
+/// The BTC payment instruction for a specific payment request block
+/// For V1, rated_amount represents the legacy effective SAT obligation using an identity rate
+/// For V2, rated_amount contains the original signed nominal amount and payment-time exchange rate
+#[derive(Debug, Clone, PartialEq)]
+pub struct BillPaymentInstruction {
+    pub rated_amount: RatedAmount,
+    pub settlement_amount: Amount,
+    pub payment_address: BitcoinAddress,
+    pub payment_deadline: Timestamp,
+}
+
+impl BillPaymentInstruction {
+    fn from_legacy(payment_data: BillPaymentBlockData, settlement_sats: u64) -> Result<Self> {
+        let settlement_amount = Amount {
+            amount: settlement_sats,
+            unit: DEFAULT_CURRENCY_UNIT,
+        };
+        let rated_amount = settlement_amount
+            .to_rate(sat_identity_rate())
+            .map_err(ProtocolValidationError::from)?;
+        Ok(Self {
+            rated_amount,
+            settlement_amount,
+            payment_address: payment_data.payment_address,
+            payment_deadline: payment_data.payment_deadline,
+        })
+    }
+
+    fn from_v2(payment_data: BillPaymentBlockDataV2) -> Result<Self> {
+        // BTC payment instructions settle in SAT
+        as_sat(&payment_data.settlement_amount)?;
+        Ok(Self {
+            rated_amount: payment_data.amount,
+            settlement_amount: payment_data.settlement_amount,
+            payment_address: payment_data.payment_address,
+            payment_deadline: payment_data.payment_deadline,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -234,7 +278,7 @@ pub struct BillIssueData {
     pub maturity_date: Date,
     pub drawee: NodeId,
     pub payee: NodeId,
-    pub sum: Sum,
+    pub amount: Amount,
     pub country_of_payment: Country,
     pub city_of_payment: City,
     pub file_upload_ids: Vec<Uuid>,
@@ -350,7 +394,7 @@ pub struct BitcreditBill {
     pub payee: BillParticipant,
     // The person to whom the Payee or an Endorsee endorses a bill
     pub endorsee: Option<BillParticipant>,
-    pub sum: Sum,
+    pub amount: Amount,
     pub maturity_date: Date,
     pub issue_date: Date,
     pub country_of_payment: Country,
@@ -392,7 +436,8 @@ pub mod tests {
         let identity = get_baseline_identity();
 
         let result = BillBlockchain::new(
-            &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+            &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+                .unwrap(),
             identity.1,
             None,
             BcrKeys::from_private_key(&private_key_test()),
@@ -416,7 +461,8 @@ pub mod tests {
         let drawee_node_id = bill.drawee.node_id.clone();
 
         let mut chain = BillBlockchain::new(
-            &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+            &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+                .unwrap(),
             identity.1,
             None,
             BcrKeys::from_private_key(&private_key_test()),

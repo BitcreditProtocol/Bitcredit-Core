@@ -9,6 +9,7 @@ import 'package:ebill_flutter_ffi/api/identity.dart' as identity_api;
 import 'package:ebill_flutter_ffi/api/notification.dart' as notification_api;
 import 'package:ebill_flutter_ffi/data/bill.dart' as bill_data;
 import 'package:ebill_flutter_ffi/data/company.dart' as company_data;
+import 'package:ebill_flutter_ffi/data/money.dart' as money_data;
 import 'package:ebill_flutter_ffi/data/contact.dart' as contact_data;
 import 'package:ebill_flutter_ffi/data/identity.dart' as identity_data;
 import 'package:ebill_flutter_ffi/data/lib.dart' as data;
@@ -1140,7 +1141,7 @@ class _HarnessPageState extends State<HarnessPage> {
           pl: data.BtcAddressAndSumPayload(
             billId: _required(_billId, 'Bill ID'),
             address: _required(_btcAddress, 'BTC address'),
-            sum: _required(_actionSum, 'Action sum'),
+            settlementAmount: money_data.AmountFfi(amount: BigInt.parse(_required(_actionSum, 'Action sum')), unit: 'sat'),
           ),
         );
       }),
@@ -1444,8 +1445,7 @@ class _HarnessPageState extends State<HarnessPage> {
       maturityDate: maturityDate,
       payee: type == BigInt.zero ? counterparty : identity.nodeId,
       drawee: type == BigInt.zero ? identity.nodeId : counterparty,
-      sum: _required(_billSum, 'Bill sum'),
-      currency: _required(_currency, 'Currency'),
+      amount: money_data.AmountFfi(amount: BigInt.parse(_required(_billSum, 'Bill sum')), unit: 'sat'),
       countryOfPayment: 'GB',
       cityOfPayment: 'London',
       fileUploadIds: _fileUploadId.text.trim().isEmpty ? const [] : [_fileUploadId.text.trim()],

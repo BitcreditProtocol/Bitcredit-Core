@@ -13,6 +13,14 @@
         * `BillMintBlockDataV2`
     * Add `files` to all v2 bill blocks except `Issues`, which already has it
 * Freeze legacy v1 payloads and monetary types
+* API changes
+    * New monetary types:
+        * `AmountFfi`: An integer amount in the smallest currency unit, together with a lowercase currency identifier
+        * `ExchangeRateFfi`: A decimal string representing quote currency units per base currency unit
+        * `RatedAmountFfi`: A nominal amount together with its associated exchange rate
+    * `currency` and `sum` were replaced with `rated_amount: RatedAmountFfi` and `settlement_amount: AmountFfi`
+        * `rated_amount` is for displaying the nominal amount and exchange rate
+        * `settlement_amount` is for bitcoin payment URLs, QR codes etc.
 
 # 0.6.3
 

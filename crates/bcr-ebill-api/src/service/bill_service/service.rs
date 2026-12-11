@@ -41,9 +41,12 @@ use bcr_ebill_core::protocol::blockchain::{Blockchain, identity::IdentityType};
 use bcr_ebill_core::protocol::crypto::{self, BcrKeys};
 use bcr_ebill_core::protocol::event::{ActionType, BillChainEvent, BillEventType};
 use bcr_ebill_core::protocol::mint::{MintRequest, MintRequestState, MintRequestStatus};
+use bcr_ebill_core::protocol::money::as_sat;
+use bcr_ebill_core::protocol::money::{
+    Amount, CurrencyUnit, checked_add_amounts, validate_bill_currency,
+};
 use bcr_ebill_core::protocol::{BitcoinAddress, Email};
 use bcr_ebill_core::protocol::{BlockId, PublicKey};
-use bcr_ebill_core::protocol::{Currency, Sum};
 use bcr_ebill_core::{
     application::ServiceTraitBounds, application::ValidationError, protocol::File,
     protocol::Validate,
@@ -342,7 +345,12 @@ impl BillService {
                     .send_request_to_action_timed_out_event(
                         &identity.node_id,
                         bill_id,
-                        Some(bill.sum),
+                        Some(
+                            chain
+                                .get_first_version_bill(&bill_keys)
+                                .map_err(|e| Error::Protocol(e.into()))?
+                                .sum,
+                        ),
                         action.to_owned(),
                         recipients,
                         &holder,
@@ -768,9 +776,11 @@ impl BillService {
         Ok(file_urls)
     }
 
-    pub(super) async fn create_local_notification_for_bill_action(
+    async fn create_local_notification_for_bill_action(
         &self,
         bill: &BitcreditBill,
+        chain: &BillBlockchain,
+        bill_keys: &BcrKeys,
         bill_action: &BillAction,
         signer_node_id: &NodeId,
     ) -> Result<()> {
@@ -781,6 +791,10 @@ impl BillService {
         };
 
         if let Some(event_type) = event_type {
+            let legacy_issue_sum = chain
+                .get_first_version_bill(bill_keys)
+                .map_err(|e| Error::Protocol(e.into()))?
+                .sum;
             self.transport_service
                 .notification_transport()
                 .create_local_bill_notification(
@@ -788,7 +802,7 @@ impl BillService {
                     &bill.id,
                     event_type,
                     Some(ActionType::CheckBill),
-                    Some(bill.sum.clone()),
+                    Some(legacy_issue_sum),
                 )
                 .await?;
         }
@@ -801,25 +815,33 @@ impl BillService {
 impl BillServiceApi for BillService {
     async fn get_bill_balances(
         &self,
-        _currency: &Currency,
+        currency: &CurrencyUnit,
         caller_public_data: &BillParticipant,
         caller_keys: &BcrKeys,
     ) -> Result<BillsBalanceOverview> {
         let current_identity_node_id = caller_public_data.node_id();
-        // TODO (currency): convert between currencies based on given currency
+        validate_bill_currency(*currency)?;
         validate_node_id_network(&current_identity_node_id, self.config.bitcoin_network())?;
         let bills = self.get_bills(caller_public_data, caller_keys).await?;
 
-        let mut payer_sum = 0;
-        let mut payee_sum = 0;
-        let mut contingent_sum = 0;
+        let zero = Amount {
+            amount: 0,
+            unit: *currency,
+        };
+
+        let mut payer_amount = zero;
+        let mut payee_amount = zero;
+        let mut contingent_amount = zero;
 
         for bill in bills {
+            let amount = bill.data.amount;
+            if amount.unit != *currency {
+                continue;
+            }
             if let Some(bill_role) = bill.get_bill_role_for_node_id(&current_identity_node_id) {
-                let sum = bill.data.sum;
                 match bill_role {
-                    BillRole::Payee => payee_sum += sum.as_sat(),
-                    BillRole::Payer => payer_sum += sum.as_sat(),
+                    BillRole::Payee => payee_amount = checked_add_amounts(payee_amount, amount)?,
+                    BillRole::Payer => payer_amount = checked_add_amounts(payer_amount, amount)?,
                     BillRole::Contingent => {
                         // if we're in the guarantee chain, but only anonymously, we don't count it
                         let endorsements = bill.participants.endorsements;
@@ -846,29 +868,28 @@ impl BillServiceApi for BillService {
                         if in_guarantee_chain_as_non_anon
                             || bill.participants.drawer.node_id == current_identity_node_id
                         {
-                            contingent_sum += sum.as_sat()
+                            contingent_amount = checked_add_amounts(contingent_amount, amount)?;
                         }
                     }
                 };
             }
         }
-
         Ok(BillsBalanceOverview {
             payee: BillsBalance {
-                sum: Sum::new_sat_zero_allowed(payee_sum),
+                amount: payee_amount,
             },
             payer: BillsBalance {
-                sum: Sum::new_sat_zero_allowed(payer_sum),
+                amount: payer_amount,
             },
             contingent: BillsBalance {
-                sum: Sum::new_sat_zero_allowed(contingent_sum),
+                amount: contingent_amount,
             },
         })
     }
 
     async fn search_bills(
         &self,
-        _currency: &Currency,
+        currency: &CurrencyUnit,
         search_term: &Option<String>,
         date_range_from: Option<Timestamp>,
         date_range_to: Option<Timestamp>,
@@ -880,6 +901,7 @@ impl BillServiceApi for BillService {
         debug!(
             "searching bills with {search_term:?} from {date_range_from:?} to {date_range_to:?} and {role:?}"
         );
+        validate_bill_currency(*currency)?;
         let current_identity_node_id = caller_public_data.node_id();
         validate_node_id_network(&current_identity_node_id, self.config.bitcoin_network())?;
         let bills = self.get_bills(caller_public_data, caller_keys).await?;
@@ -889,6 +911,9 @@ impl BillServiceApi for BillService {
         // for now we do the search here - with the quick-fetch table, we can search in the DB
         // directly
         for bill in bills {
+            if bill.data.amount.unit != *currency {
+                continue;
+            }
             // if the bill wasn't issued between from and to, we kick them out
             let issue_date_ts = bill.data.issue_date.to_timestamp();
             if let Some(from) = date_range_from
@@ -1376,6 +1401,8 @@ impl BillServiceApi for BillService {
         if let Err(e) = self
             .create_local_notification_for_bill_action(
                 &bill,
+                &blockchain,
+                &bill_keys,
                 &bill_action,
                 &signer_public_data.node_id(),
             )
@@ -1675,7 +1702,14 @@ impl BillServiceApi for BillService {
         let bill = self
             .get_last_version_bill(&blockchain, &bill_keys, &identity, &contacts)
             .await?;
+        // TODO(fiat): The current external Mint integration is SAT-only
+        as_sat(&bill.amount)?;
         let is_paid = self.store.is_paid(bill_id).await?;
+
+        let legacy_issue_sum = blockchain
+            .get_first_version_bill(&bill_keys)
+            .map_err(|e| Error::Protocol(e.into()))?
+            .sum;
 
         let mint_anon_participant = self.get_participant_for_mint(mint_node_id, &identity).await;
         // validate using mint bill action - no point doing a mint request, if it can't be minted
@@ -1691,7 +1725,7 @@ impl BillServiceApi for BillService {
             is_paid,
             mode: BillValidationActionMode::Deep(BillAction::Mint(
                 mint_anon_participant.clone(),
-                bill.sum.clone(),
+                legacy_issue_sum.clone(),
             )),
         }
         .validate()?;
@@ -2159,10 +2193,15 @@ impl BillServiceApi for BillService {
         self.bitcoin_client.get_mempool_link_for_address(address)
     }
 
-    fn link_to_pay(&self, address: &BitcoinAddress, sum: &Sum, bill_id: &BillId) -> String {
+    fn link_to_pay(
+        &self,
+        address: &BitcoinAddress,
+        settlement_sats: u64,
+        bill_id: &BillId,
+    ) -> String {
         self.bitcoin_client.generate_link_to_pay(
             address,
-            sum,
+            settlement_sats,
             &format!("Payment in relation to a bill {}", bill_id),
         )
     }

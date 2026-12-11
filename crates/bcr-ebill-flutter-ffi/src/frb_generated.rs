@@ -4907,6 +4907,18 @@ impl SseDecode for crate::ffi::data::company::AcceptCompanyInvitePayload {
     }
 }
 
+impl SseDecode for crate::ffi::data::money::AmountFfi {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_amount = <u64>::sse_decode(deserializer);
+        let mut var_unit = <String>::sse_decode(deserializer);
+        return crate::ffi::data::money::AmountFfi {
+            amount: var_amount,
+            unit: var_unit,
+        };
+    }
+}
+
 impl SseDecode for crate::ffi::data::contact::ApproveContactSharePayload {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -4924,8 +4936,8 @@ impl SseDecode for crate::ffi::data::contact::ApproveContactSharePayload {
 impl SseDecode for crate::ffi::data::BalanceResponse {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_sum = <String>::sse_decode(deserializer);
-        return crate::ffi::data::BalanceResponse { sum: var_sum };
+        let mut var_amount = <crate::ffi::data::money::AmountFfi>::sse_decode(deserializer);
+        return crate::ffi::data::BalanceResponse { amount: var_amount };
     }
 }
 
@@ -5123,8 +5135,10 @@ impl SseDecode for crate::ffi::data::bill::BillCallerPaymentStateFfi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_timeOfRequest = <u64>::sse_decode(deserializer);
-        let mut var_currency = <String>::sse_decode(deserializer);
-        let mut var_sum = <String>::sse_decode(deserializer);
+        let mut var_ratedAmount =
+            <crate::ffi::data::money::RatedAmountFfi>::sse_decode(deserializer);
+        let mut var_settlementAmount =
+            <crate::ffi::data::money::AmountFfi>::sse_decode(deserializer);
         let mut var_addressToPay = <String>::sse_decode(deserializer);
         let mut var_status = <crate::ffi::data::bill::PaymentStatusFfi>::sse_decode(deserializer);
         let mut var_paymentDeadline = <u64>::sse_decode(deserializer);
@@ -5134,8 +5148,8 @@ impl SseDecode for crate::ffi::data::bill::BillCallerPaymentStateFfi {
         let mut var_privateDescriptorToSpend = <Option<String>>::sse_decode(deserializer);
         return crate::ffi::data::bill::BillCallerPaymentStateFfi {
             time_of_request: var_timeOfRequest,
-            currency: var_currency,
-            sum: var_sum,
+            rated_amount: var_ratedAmount,
+            settlement_amount: var_settlementAmount,
             address_to_pay: var_addressToPay,
             status: var_status,
             payment_deadline: var_paymentDeadline,
@@ -5219,8 +5233,7 @@ impl SseDecode for crate::ffi::data::bill::BillDataFfi {
         let mut var_cityOfIssuing = <String>::sse_decode(deserializer);
         let mut var_countryOfPayment = <String>::sse_decode(deserializer);
         let mut var_cityOfPayment = <String>::sse_decode(deserializer);
-        let mut var_currency = <String>::sse_decode(deserializer);
-        let mut var_sum = <String>::sse_decode(deserializer);
+        let mut var_amount = <crate::ffi::data::money::AmountFfi>::sse_decode(deserializer);
         let mut var_files = <Vec<crate::ffi::data::FileFfi>>::sse_decode(deserializer);
         let mut var_activeNotification =
             <Option<crate::ffi::data::notification::NotificationFfi>>::sse_decode(deserializer);
@@ -5233,8 +5246,7 @@ impl SseDecode for crate::ffi::data::bill::BillDataFfi {
             city_of_issuing: var_cityOfIssuing,
             country_of_payment: var_countryOfPayment,
             city_of_payment: var_cityOfPayment,
-            currency: var_currency,
-            sum: var_sum,
+            amount: var_amount,
             files: var_files,
             active_notification: var_activeNotification,
         };
@@ -5669,8 +5681,10 @@ impl SseDecode for crate::ffi::data::bill::BillWaitingStatePaymentDataFfi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_timeOfRequest = <u64>::sse_decode(deserializer);
-        let mut var_currency = <String>::sse_decode(deserializer);
-        let mut var_sum = <String>::sse_decode(deserializer);
+        let mut var_ratedAmount =
+            <crate::ffi::data::money::RatedAmountFfi>::sse_decode(deserializer);
+        let mut var_settlementAmount =
+            <crate::ffi::data::money::AmountFfi>::sse_decode(deserializer);
         let mut var_addressToPay = <String>::sse_decode(deserializer);
         let mut var_txId = <Option<String>>::sse_decode(deserializer);
         let mut var_inMempool = <bool>::sse_decode(deserializer);
@@ -5678,8 +5692,8 @@ impl SseDecode for crate::ffi::data::bill::BillWaitingStatePaymentDataFfi {
         let mut var_paymentDeadline = <Option<u64>>::sse_decode(deserializer);
         return crate::ffi::data::bill::BillWaitingStatePaymentDataFfi {
             time_of_request: var_timeOfRequest,
-            currency: var_currency,
-            sum: var_sum,
+            rated_amount: var_ratedAmount,
+            settlement_amount: var_settlementAmount,
             address_to_pay: var_addressToPay,
             tx_id: var_txId,
             in_mempool: var_inMempool,
@@ -5788,8 +5802,7 @@ impl SseDecode for crate::ffi::data::bill::BitcreditBillPayload {
         let mut var_maturityDate = <String>::sse_decode(deserializer);
         let mut var_payee = <String>::sse_decode(deserializer);
         let mut var_drawee = <String>::sse_decode(deserializer);
-        let mut var_sum = <String>::sse_decode(deserializer);
-        let mut var_currency = <String>::sse_decode(deserializer);
+        let mut var_amount = <crate::ffi::data::money::AmountFfi>::sse_decode(deserializer);
         let mut var_countryOfPayment = <String>::sse_decode(deserializer);
         let mut var_cityOfPayment = <String>::sse_decode(deserializer);
         let mut var_fileUploadIds = <Vec<String>>::sse_decode(deserializer);
@@ -5801,8 +5814,7 @@ impl SseDecode for crate::ffi::data::bill::BitcreditBillPayload {
             maturity_date: var_maturityDate,
             payee: var_payee,
             drawee: var_drawee,
-            sum: var_sum,
-            currency: var_currency,
+            amount: var_amount,
             country_of_payment: var_countryOfPayment,
             city_of_payment: var_cityOfPayment,
             file_upload_ids: var_fileUploadIds,
@@ -5822,11 +5834,12 @@ impl SseDecode for crate::ffi::data::BtcAddressAndSumPayload {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_billId = <String>::sse_decode(deserializer);
         let mut var_address = <String>::sse_decode(deserializer);
-        let mut var_sum = <String>::sse_decode(deserializer);
+        let mut var_settlementAmount =
+            <crate::ffi::data::money::AmountFfi>::sse_decode(deserializer);
         return crate::ffi::data::BtcAddressAndSumPayload {
             bill_id: var_billId,
             address: var_address,
-            sum: var_sum,
+            settlement_amount: var_settlementAmount,
         };
     }
 }
@@ -6564,6 +6577,20 @@ impl SseDecode for crate::ffi::data::bill::EndorsementsResponse {
     }
 }
 
+impl SseDecode for crate::ffi::data::money::ExchangeRateFfi {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_rate = <String>::sse_decode(deserializer);
+        let mut var_base = <String>::sse_decode(deserializer);
+        let mut var_quote = <String>::sse_decode(deserializer);
+        return crate::ffi::data::money::ExchangeRateFfi {
+            rate: var_rate,
+            base: var_base,
+            quote: var_quote,
+        };
+    }
+}
+
 impl SseDecode for f64 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6882,8 +6909,7 @@ impl SseDecode for crate::ffi::data::bill::LightBitcreditBillFfi {
             <Option<crate::ffi::data::bill::LightBillParticipantFfi>>::sse_decode(deserializer);
         let mut var_activeNotification =
             <Option<crate::ffi::data::notification::NotificationFfi>>::sse_decode(deserializer);
-        let mut var_sum = <String>::sse_decode(deserializer);
-        let mut var_currency = <String>::sse_decode(deserializer);
+        let mut var_amount = <crate::ffi::data::money::AmountFfi>::sse_decode(deserializer);
         let mut var_issueDate = <String>::sse_decode(deserializer);
         let mut var_timeOfDrawing = <u64>::sse_decode(deserializer);
         let mut var_timeOfMaturity = <u64>::sse_decode(deserializer);
@@ -6895,8 +6921,7 @@ impl SseDecode for crate::ffi::data::bill::LightBitcreditBillFfi {
             payee: var_payee,
             endorsee: var_endorsee,
             active_notification: var_activeNotification,
-            sum: var_sum,
-            currency: var_currency,
+            amount: var_amount,
             issue_date: var_issueDate,
             time_of_drawing: var_timeOfDrawing,
             time_of_maturity: var_timeOfMaturity,
@@ -7994,8 +8019,10 @@ impl SseDecode for crate::ffi::data::bill::PastPaymentDataPaymentFfi {
         let mut var_payer =
             <crate::ffi::data::bill::BillIdentParticipantFfi>::sse_decode(deserializer);
         let mut var_payee = <crate::ffi::data::bill::BillParticipantFfi>::sse_decode(deserializer);
-        let mut var_currency = <String>::sse_decode(deserializer);
-        let mut var_sum = <String>::sse_decode(deserializer);
+        let mut var_ratedAmount =
+            <crate::ffi::data::money::RatedAmountFfi>::sse_decode(deserializer);
+        let mut var_settlementAmount =
+            <crate::ffi::data::money::AmountFfi>::sse_decode(deserializer);
         let mut var_addressToPay = <String>::sse_decode(deserializer);
         let mut var_privateDescriptorToSpend = <Option<String>>::sse_decode(deserializer);
         let mut var_status = <crate::ffi::data::bill::PaymentStatusFfi>::sse_decode(deserializer);
@@ -8003,8 +8030,8 @@ impl SseDecode for crate::ffi::data::bill::PastPaymentDataPaymentFfi {
             time_of_request: var_timeOfRequest,
             payer: var_payer,
             payee: var_payee,
-            currency: var_currency,
-            sum: var_sum,
+            rated_amount: var_ratedAmount,
+            settlement_amount: var_settlementAmount,
             address_to_pay: var_addressToPay,
             private_descriptor_to_spend: var_privateDescriptorToSpend,
             status: var_status,
@@ -8020,8 +8047,10 @@ impl SseDecode for crate::ffi::data::bill::PastPaymentDataRecourseFfi {
             <crate::ffi::data::bill::BillParticipantFfi>::sse_decode(deserializer);
         let mut var_recoursee =
             <crate::ffi::data::bill::BillIdentParticipantFfi>::sse_decode(deserializer);
-        let mut var_currency = <String>::sse_decode(deserializer);
-        let mut var_sum = <String>::sse_decode(deserializer);
+        let mut var_ratedAmount =
+            <crate::ffi::data::money::RatedAmountFfi>::sse_decode(deserializer);
+        let mut var_settlementAmount =
+            <crate::ffi::data::money::AmountFfi>::sse_decode(deserializer);
         let mut var_addressToPay = <String>::sse_decode(deserializer);
         let mut var_privateDescriptorToSpend = <Option<String>>::sse_decode(deserializer);
         let mut var_status = <crate::ffi::data::bill::PaymentStatusFfi>::sse_decode(deserializer);
@@ -8029,8 +8058,8 @@ impl SseDecode for crate::ffi::data::bill::PastPaymentDataRecourseFfi {
             time_of_request: var_timeOfRequest,
             recourser: var_recourser,
             recoursee: var_recoursee,
-            currency: var_currency,
-            sum: var_sum,
+            rated_amount: var_ratedAmount,
+            settlement_amount: var_settlementAmount,
             address_to_pay: var_addressToPay,
             private_descriptor_to_spend: var_privateDescriptorToSpend,
             status: var_status,
@@ -8044,8 +8073,10 @@ impl SseDecode for crate::ffi::data::bill::PastPaymentDataSellFfi {
         let mut var_timeOfRequest = <u64>::sse_decode(deserializer);
         let mut var_buyer = <crate::ffi::data::bill::BillParticipantFfi>::sse_decode(deserializer);
         let mut var_seller = <crate::ffi::data::bill::BillParticipantFfi>::sse_decode(deserializer);
-        let mut var_currency = <String>::sse_decode(deserializer);
-        let mut var_sum = <String>::sse_decode(deserializer);
+        let mut var_ratedAmount =
+            <crate::ffi::data::money::RatedAmountFfi>::sse_decode(deserializer);
+        let mut var_settlementAmount =
+            <crate::ffi::data::money::AmountFfi>::sse_decode(deserializer);
         let mut var_addressToPay = <String>::sse_decode(deserializer);
         let mut var_privateDescriptorToSpend = <Option<String>>::sse_decode(deserializer);
         let mut var_status = <crate::ffi::data::bill::PaymentStatusFfi>::sse_decode(deserializer);
@@ -8053,8 +8084,8 @@ impl SseDecode for crate::ffi::data::bill::PastPaymentDataSellFfi {
             time_of_request: var_timeOfRequest,
             buyer: var_buyer,
             seller: var_seller,
-            currency: var_currency,
-            sum: var_sum,
+            rated_amount: var_ratedAmount,
+            settlement_amount: var_settlementAmount,
             address_to_pay: var_addressToPay,
             private_descriptor_to_spend: var_privateDescriptorToSpend,
             status: var_status,
@@ -8264,6 +8295,18 @@ impl SseDecode for crate::ffi::data::PropagationStatusFfi {
             messages: var_messages,
             last_block: var_lastBlock,
             quorum: var_quorum,
+        };
+    }
+}
+
+impl SseDecode for crate::ffi::data::money::RatedAmountFfi {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_amount = <crate::ffi::data::money::AmountFfi>::sse_decode(deserializer);
+        let mut var_rate = <crate::ffi::data::money::ExchangeRateFfi>::sse_decode(deserializer);
+        return crate::ffi::data::money::RatedAmountFfi {
+            amount: var_amount,
+            rate: var_rate,
         };
     }
 }
@@ -9002,6 +9045,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::ffi::data::company::AcceptCompanyI
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::ffi::data::money::AmountFfi {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.amount.into_into_dart().into_dart(),
+            self.unit.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::ffi::data::money::AmountFfi
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::ffi::data::money::AmountFfi>
+    for crate::ffi::data::money::AmountFfi
+{
+    fn into_into_dart(self) -> crate::ffi::data::money::AmountFfi {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::ffi::data::contact::ApproveContactSharePayload {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -9026,7 +9090,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::ffi::data::contact::ApproveContact
 // Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::ffi::data::BalanceResponse {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [self.sum.into_into_dart().into_dart()].into_dart()
+        [self.amount.into_into_dart().into_dart()].into_dart()
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
@@ -9286,8 +9350,8 @@ impl flutter_rust_bridge::IntoDart for crate::ffi::data::bill::BillCallerPayment
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.time_of_request.into_into_dart().into_dart(),
-            self.currency.into_into_dart().into_dart(),
-            self.sum.into_into_dart().into_dart(),
+            self.rated_amount.into_into_dart().into_dart(),
+            self.settlement_amount.into_into_dart().into_dart(),
             self.address_to_pay.into_into_dart().into_dart(),
             self.status.into_into_dart().into_dart(),
             self.payment_deadline.into_into_dart().into_dart(),
@@ -9399,8 +9463,7 @@ impl flutter_rust_bridge::IntoDart for crate::ffi::data::bill::BillDataFfi {
             self.city_of_issuing.into_into_dart().into_dart(),
             self.country_of_payment.into_into_dart().into_dart(),
             self.city_of_payment.into_into_dart().into_dart(),
-            self.currency.into_into_dart().into_dart(),
-            self.sum.into_into_dart().into_dart(),
+            self.amount.into_into_dart().into_dart(),
             self.files.into_into_dart().into_dart(),
             self.active_notification.into_into_dart().into_dart(),
         ]
@@ -9993,8 +10056,8 @@ impl flutter_rust_bridge::IntoDart for crate::ffi::data::bill::BillWaitingStateP
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.time_of_request.into_into_dart().into_dart(),
-            self.currency.into_into_dart().into_dart(),
-            self.sum.into_into_dart().into_dart(),
+            self.rated_amount.into_into_dart().into_dart(),
+            self.settlement_amount.into_into_dart().into_dart(),
             self.address_to_pay.into_into_dart().into_dart(),
             self.tx_id.into_into_dart().into_dart(),
             self.in_mempool.into_into_dart().into_dart(),
@@ -10155,8 +10218,7 @@ impl flutter_rust_bridge::IntoDart for crate::ffi::data::bill::BitcreditBillPayl
             self.maturity_date.into_into_dart().into_dart(),
             self.payee.into_into_dart().into_dart(),
             self.drawee.into_into_dart().into_dart(),
-            self.sum.into_into_dart().into_dart(),
-            self.currency.into_into_dart().into_dart(),
+            self.amount.into_into_dart().into_dart(),
             self.country_of_payment.into_into_dart().into_dart(),
             self.city_of_payment.into_into_dart().into_dart(),
             self.file_upload_ids.into_into_dart().into_dart(),
@@ -10181,7 +10243,7 @@ impl flutter_rust_bridge::IntoDart for crate::ffi::data::BtcAddressAndSumPayload
         [
             self.bill_id.into_into_dart().into_dart(),
             self.address.into_into_dart().into_dart(),
-            self.sum.into_into_dart().into_dart(),
+            self.settlement_amount.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -11082,6 +11144,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::ffi::data::bill::EndorsementsRespo
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::ffi::data::money::ExchangeRateFfi {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.rate.into_into_dart().into_dart(),
+            self.base.into_into_dart().into_dart(),
+            self.quote.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::ffi::data::money::ExchangeRateFfi
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::ffi::data::money::ExchangeRateFfi>
+    for crate::ffi::data::money::ExchangeRateFfi
+{
+    fn into_into_dart(self) -> crate::ffi::data::money::ExchangeRateFfi {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::ffi::data::FileFfi {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -11468,8 +11552,7 @@ impl flutter_rust_bridge::IntoDart for crate::ffi::data::bill::LightBitcreditBil
             self.payee.into_into_dart().into_dart(),
             self.endorsee.into_into_dart().into_dart(),
             self.active_notification.into_into_dart().into_dart(),
-            self.sum.into_into_dart().into_dart(),
-            self.currency.into_into_dart().into_dart(),
+            self.amount.into_into_dart().into_dart(),
             self.issue_date.into_into_dart().into_dart(),
             self.time_of_drawing.into_into_dart().into_dart(),
             self.time_of_maturity.into_into_dart().into_dart(),
@@ -12112,8 +12195,8 @@ impl flutter_rust_bridge::IntoDart for crate::ffi::data::bill::PastPaymentDataPa
             self.time_of_request.into_into_dart().into_dart(),
             self.payer.into_into_dart().into_dart(),
             self.payee.into_into_dart().into_dart(),
-            self.currency.into_into_dart().into_dart(),
-            self.sum.into_into_dart().into_dart(),
+            self.rated_amount.into_into_dart().into_dart(),
+            self.settlement_amount.into_into_dart().into_dart(),
             self.address_to_pay.into_into_dart().into_dart(),
             self.private_descriptor_to_spend
                 .into_into_dart()
@@ -12141,8 +12224,8 @@ impl flutter_rust_bridge::IntoDart for crate::ffi::data::bill::PastPaymentDataRe
             self.time_of_request.into_into_dart().into_dart(),
             self.recourser.into_into_dart().into_dart(),
             self.recoursee.into_into_dart().into_dart(),
-            self.currency.into_into_dart().into_dart(),
-            self.sum.into_into_dart().into_dart(),
+            self.rated_amount.into_into_dart().into_dart(),
+            self.settlement_amount.into_into_dart().into_dart(),
             self.address_to_pay.into_into_dart().into_dart(),
             self.private_descriptor_to_spend
                 .into_into_dart()
@@ -12170,8 +12253,8 @@ impl flutter_rust_bridge::IntoDart for crate::ffi::data::bill::PastPaymentDataSe
             self.time_of_request.into_into_dart().into_dart(),
             self.buyer.into_into_dart().into_dart(),
             self.seller.into_into_dart().into_dart(),
-            self.currency.into_into_dart().into_dart(),
-            self.sum.into_into_dart().into_dart(),
+            self.rated_amount.into_into_dart().into_dart(),
+            self.settlement_amount.into_into_dart().into_dart(),
             self.address_to_pay.into_into_dart().into_dart(),
             self.private_descriptor_to_spend
                 .into_into_dart()
@@ -12454,6 +12537,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::ffi::data::PropagationStatusFfi>
     for crate::ffi::data::PropagationStatusFfi
 {
     fn into_into_dart(self) -> crate::ffi::data::PropagationStatusFfi {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::ffi::data::money::RatedAmountFfi {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.amount.into_into_dart().into_dart(),
+            self.rate.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::ffi::data::money::RatedAmountFfi
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::ffi::data::money::RatedAmountFfi>
+    for crate::ffi::data::money::RatedAmountFfi
+{
+    fn into_into_dart(self) -> crate::ffi::data::money::RatedAmountFfi {
         self
     }
 }
@@ -12948,6 +13052,14 @@ impl SseEncode for crate::ffi::data::company::AcceptCompanyInvitePayload {
     }
 }
 
+impl SseEncode for crate::ffi::data::money::AmountFfi {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u64>::sse_encode(self.amount, serializer);
+        <String>::sse_encode(self.unit, serializer);
+    }
+}
+
 impl SseEncode for crate::ffi::data::contact::ApproveContactSharePayload {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -12960,7 +13072,7 @@ impl SseEncode for crate::ffi::data::contact::ApproveContactSharePayload {
 impl SseEncode for crate::ffi::data::BalanceResponse {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.sum, serializer);
+        <crate::ffi::data::money::AmountFfi>::sse_encode(self.amount, serializer);
     }
 }
 
@@ -13131,8 +13243,8 @@ impl SseEncode for crate::ffi::data::bill::BillCallerPaymentStateFfi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u64>::sse_encode(self.time_of_request, serializer);
-        <String>::sse_encode(self.currency, serializer);
-        <String>::sse_encode(self.sum, serializer);
+        <crate::ffi::data::money::RatedAmountFfi>::sse_encode(self.rated_amount, serializer);
+        <crate::ffi::data::money::AmountFfi>::sse_encode(self.settlement_amount, serializer);
         <String>::sse_encode(self.address_to_pay, serializer);
         <crate::ffi::data::bill::PaymentStatusFfi>::sse_encode(self.status, serializer);
         <u64>::sse_encode(self.payment_deadline, serializer);
@@ -13202,8 +13314,7 @@ impl SseEncode for crate::ffi::data::bill::BillDataFfi {
         <String>::sse_encode(self.city_of_issuing, serializer);
         <String>::sse_encode(self.country_of_payment, serializer);
         <String>::sse_encode(self.city_of_payment, serializer);
-        <String>::sse_encode(self.currency, serializer);
-        <String>::sse_encode(self.sum, serializer);
+        <crate::ffi::data::money::AmountFfi>::sse_encode(self.amount, serializer);
         <Vec<crate::ffi::data::FileFfi>>::sse_encode(self.files, serializer);
         <Option<crate::ffi::data::notification::NotificationFfi>>::sse_encode(
             self.active_notification,
@@ -13523,8 +13634,8 @@ impl SseEncode for crate::ffi::data::bill::BillWaitingStatePaymentDataFfi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u64>::sse_encode(self.time_of_request, serializer);
-        <String>::sse_encode(self.currency, serializer);
-        <String>::sse_encode(self.sum, serializer);
+        <crate::ffi::data::money::RatedAmountFfi>::sse_encode(self.rated_amount, serializer);
+        <crate::ffi::data::money::AmountFfi>::sse_encode(self.settlement_amount, serializer);
         <String>::sse_encode(self.address_to_pay, serializer);
         <Option<String>>::sse_encode(self.tx_id, serializer);
         <bool>::sse_encode(self.in_mempool, serializer);
@@ -13611,8 +13722,7 @@ impl SseEncode for crate::ffi::data::bill::BitcreditBillPayload {
         <String>::sse_encode(self.maturity_date, serializer);
         <String>::sse_encode(self.payee, serializer);
         <String>::sse_encode(self.drawee, serializer);
-        <String>::sse_encode(self.sum, serializer);
-        <String>::sse_encode(self.currency, serializer);
+        <crate::ffi::data::money::AmountFfi>::sse_encode(self.amount, serializer);
         <String>::sse_encode(self.country_of_payment, serializer);
         <String>::sse_encode(self.city_of_payment, serializer);
         <Vec<String>>::sse_encode(self.file_upload_ids, serializer);
@@ -13631,7 +13741,7 @@ impl SseEncode for crate::ffi::data::BtcAddressAndSumPayload {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.bill_id, serializer);
         <String>::sse_encode(self.address, serializer);
-        <String>::sse_encode(self.sum, serializer);
+        <crate::ffi::data::money::AmountFfi>::sse_encode(self.settlement_amount, serializer);
     }
 }
 
@@ -14205,6 +14315,15 @@ impl SseEncode for crate::ffi::data::bill::EndorsementsResponse {
     }
 }
 
+impl SseEncode for crate::ffi::data::money::ExchangeRateFfi {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.rate, serializer);
+        <String>::sse_encode(self.base, serializer);
+        <String>::sse_encode(self.quote, serializer);
+    }
+}
+
 impl SseEncode for f64 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -14456,8 +14575,7 @@ impl SseEncode for crate::ffi::data::bill::LightBitcreditBillFfi {
             self.active_notification,
             serializer,
         );
-        <String>::sse_encode(self.sum, serializer);
-        <String>::sse_encode(self.currency, serializer);
+        <crate::ffi::data::money::AmountFfi>::sse_encode(self.amount, serializer);
         <String>::sse_encode(self.issue_date, serializer);
         <u64>::sse_encode(self.time_of_drawing, serializer);
         <u64>::sse_encode(self.time_of_maturity, serializer);
@@ -15286,8 +15404,8 @@ impl SseEncode for crate::ffi::data::bill::PastPaymentDataPaymentFfi {
         <u64>::sse_encode(self.time_of_request, serializer);
         <crate::ffi::data::bill::BillIdentParticipantFfi>::sse_encode(self.payer, serializer);
         <crate::ffi::data::bill::BillParticipantFfi>::sse_encode(self.payee, serializer);
-        <String>::sse_encode(self.currency, serializer);
-        <String>::sse_encode(self.sum, serializer);
+        <crate::ffi::data::money::RatedAmountFfi>::sse_encode(self.rated_amount, serializer);
+        <crate::ffi::data::money::AmountFfi>::sse_encode(self.settlement_amount, serializer);
         <String>::sse_encode(self.address_to_pay, serializer);
         <Option<String>>::sse_encode(self.private_descriptor_to_spend, serializer);
         <crate::ffi::data::bill::PaymentStatusFfi>::sse_encode(self.status, serializer);
@@ -15300,8 +15418,8 @@ impl SseEncode for crate::ffi::data::bill::PastPaymentDataRecourseFfi {
         <u64>::sse_encode(self.time_of_request, serializer);
         <crate::ffi::data::bill::BillParticipantFfi>::sse_encode(self.recourser, serializer);
         <crate::ffi::data::bill::BillIdentParticipantFfi>::sse_encode(self.recoursee, serializer);
-        <String>::sse_encode(self.currency, serializer);
-        <String>::sse_encode(self.sum, serializer);
+        <crate::ffi::data::money::RatedAmountFfi>::sse_encode(self.rated_amount, serializer);
+        <crate::ffi::data::money::AmountFfi>::sse_encode(self.settlement_amount, serializer);
         <String>::sse_encode(self.address_to_pay, serializer);
         <Option<String>>::sse_encode(self.private_descriptor_to_spend, serializer);
         <crate::ffi::data::bill::PaymentStatusFfi>::sse_encode(self.status, serializer);
@@ -15314,8 +15432,8 @@ impl SseEncode for crate::ffi::data::bill::PastPaymentDataSellFfi {
         <u64>::sse_encode(self.time_of_request, serializer);
         <crate::ffi::data::bill::BillParticipantFfi>::sse_encode(self.buyer, serializer);
         <crate::ffi::data::bill::BillParticipantFfi>::sse_encode(self.seller, serializer);
-        <String>::sse_encode(self.currency, serializer);
-        <String>::sse_encode(self.sum, serializer);
+        <crate::ffi::data::money::RatedAmountFfi>::sse_encode(self.rated_amount, serializer);
+        <crate::ffi::data::money::AmountFfi>::sse_encode(self.settlement_amount, serializer);
         <String>::sse_encode(self.address_to_pay, serializer);
         <Option<String>>::sse_encode(self.private_descriptor_to_spend, serializer);
         <crate::ffi::data::bill::PaymentStatusFfi>::sse_encode(self.status, serializer);
@@ -15471,6 +15589,14 @@ impl SseEncode for crate::ffi::data::PropagationStatusFfi {
             serializer,
         );
         <Option<crate::ffi::data::PropagationQuorumFfi>>::sse_encode(self.quorum, serializer);
+    }
+}
+
+impl SseEncode for crate::ffi::data::money::RatedAmountFfi {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::ffi::data::money::AmountFfi>::sse_encode(self.amount, serializer);
+        <crate::ffi::data::money::ExchangeRateFfi>::sse_encode(self.rate, serializer);
     }
 }
 

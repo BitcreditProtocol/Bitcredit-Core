@@ -27,6 +27,26 @@ pub fn legacy_sat_amount(sum: &SumV1) -> Result<Amount, ProtocolValidationError>
     })
 }
 
+/// Projects a legacy nominal amount into the shared monetary representation without changing its denomination or interpreting the historical reference exchange rate
+pub fn legacy_nominal_amount(sum: &SumV1) -> Result<Amount, ProtocolValidationError> {
+    let currency = sum.currency();
+    let unit = CurrencyUnit::new(&currency.code().to_ascii_lowercase())
+        .map_err(|_| ProtocolValidationError::InvalidCurrency)?;
+    if unit.decimals() != Some(u32::from(currency.decimals())) {
+        return Err(ProtocolValidationError::InvalidCurrency);
+    }
+    Ok(Amount {
+        amount: sum.amount(),
+        unit,
+    })
+}
+
+/// Creates the legacy monetary representation for newly authored SAT payloads while legacy (v1) issuing is enabled
+pub fn legacy_sat_sum_for_write(amount: &Amount) -> Result<SumV1, ProtocolValidationError> {
+    validate_bill_amount(amount)?;
+    SumV1::new_sat(as_sat(amount)?)
+}
+
 /// The exchange rate for payments that are already denominated in satoshis
 pub fn sat_identity_rate() -> ExchangeRate {
     ExchangeRate {
@@ -34,6 +54,22 @@ pub fn sat_identity_rate() -> ExchangeRate {
         base: DEFAULT_CURRENCY_UNIT,
         quote: DEFAULT_CURRENCY_UNIT,
     }
+}
+
+pub fn validate_bill_currency(unit: CurrencyUnit) -> Result<(), ProtocolValidationError> {
+    bill_currency_decimals(unit)?;
+    Ok(())
+}
+
+/// Adds nominal amounts without converting currencies
+pub fn checked_add_amounts(left: Amount, right: Amount) -> Result<Amount, ProtocolValidationError> {
+    if left.unit != right.unit {
+        return Err(ProtocolValidationError::InvalidCurrency);
+    }
+    let amount = left.checked_add(&right).ok_or_else(|| {
+        ProtocolValidationError::InvalidAmount("amount addition overflow".to_owned())
+    })?;
+    Ok(amount)
 }
 
 /// Currency scales supported by the E-Bill monetary protocol.
@@ -318,5 +354,117 @@ mod tests {
             validate_settlement_amount(&rated, &settlement),
             Err(ProtocolValidationError::InvalidSum),
         );
+    }
+
+    #[test]
+    fn legacy_nominal_amount_preserves_currency_and_minor_units() {
+        for (currency, unit) in [
+            (CurrencyV1::sat(), DEFAULT_CURRENCY_UNIT),
+            (
+                CurrencyV1::new("USD", 2).unwrap(),
+                CurrencyUnit::new("usd").unwrap(),
+            ),
+        ] {
+            let legacy =
+                SumV1::new(1500, currency, "1021.00".parse::<ExchangeRateV1>().unwrap()).unwrap();
+            let original_bytes = borsh::to_vec(&legacy).unwrap();
+            assert_eq!(
+                legacy_nominal_amount(&legacy).unwrap(),
+                Amount { amount: 1500, unit },
+            );
+            assert_eq!(borsh::to_vec(&legacy).unwrap(), original_bytes,);
+        }
+    }
+
+    #[test]
+    fn legacy_nominal_amount_rejects_incompatible_scale() {
+        let legacy = SumV1::new(
+            1500,
+            CurrencyV1::new("SAT", 2).unwrap(),
+            ExchangeRateV1::sat(),
+        )
+        .unwrap();
+        assert_eq!(
+            legacy_nominal_amount(&legacy),
+            Err(ProtocolValidationError::InvalidCurrency),
+        );
+    }
+
+    #[test]
+    fn legacy_nominal_amount_preserves_zero() {
+        let legacy = SumV1::new_sat_zero_allowed(0);
+        assert_eq!(
+            legacy_nominal_amount(&legacy).unwrap(),
+            Amount {
+                amount: 0,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
+        );
+    }
+
+    #[test]
+    fn legacy_sat_writer_accepts_only_valid_sat_amounts() {
+        let sat = Amount {
+            amount: 1500,
+            unit: DEFAULT_CURRENCY_UNIT,
+        };
+        let legacy = legacy_sat_sum_for_write(&sat).unwrap();
+        assert_eq!(legacy, SumV1::new_sat(1500).unwrap());
+        let usd = Amount {
+            amount: 1500,
+            unit: CurrencyUnit::new("usd").unwrap(),
+        };
+        assert_eq!(
+            legacy_sat_sum_for_write(&usd),
+            Err(ProtocolValidationError::InvalidCurrency),
+        );
+        let zero = Amount {
+            amount: 0,
+            unit: DEFAULT_CURRENCY_UNIT,
+        };
+        assert!(legacy_sat_sum_for_write(&zero).is_err());
+    }
+
+    #[test]
+    fn checked_amount_addition_preserves_denomination() {
+        let left = Amount {
+            amount: 1500,
+            unit: DEFAULT_CURRENCY_UNIT,
+        };
+        let right = Amount {
+            amount: 2000,
+            unit: DEFAULT_CURRENCY_UNIT,
+        };
+        assert_eq!(
+            checked_add_amounts(left, right).unwrap(),
+            Amount {
+                amount: 3500,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
+        );
+        let usd = Amount {
+            amount: 2000,
+            unit: CurrencyUnit::new("usd").unwrap(),
+        };
+        assert_eq!(
+            checked_add_amounts(left, usd),
+            Err(ProtocolValidationError::InvalidCurrency),
+        );
+    }
+
+    #[test]
+    fn checked_amount_addition_rejects_overflow() {
+        let left = Amount {
+            amount: u64::MAX,
+            unit: DEFAULT_CURRENCY_UNIT,
+        };
+        let right = Amount {
+            amount: 1,
+            unit: DEFAULT_CURRENCY_UNIT,
+        };
+        assert!(matches!(
+            checked_add_amounts(left, right),
+            Err(ProtocolValidationError::InvalidAmount(_)),
+        ));
     }
 }

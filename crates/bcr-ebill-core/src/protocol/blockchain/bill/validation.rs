@@ -1,5 +1,7 @@
+use super::{BillAction, BillIssueData, BillValidateActionData, RecourseReason};
 use crate::protocol::blockchain::bill::BillValidationActionMode;
 use crate::protocol::blockchain::bill::participant::{BillParticipant, PastEndorsee};
+use crate::protocol::money::{as_sat, validate_bill_amount};
 use crate::protocol::{
     ProtocolValidationError, Validate,
     blockchain::{
@@ -8,9 +10,12 @@ use crate::protocol::{
     },
 };
 
-use super::{BillAction, BillIssueData, BillValidateActionData, RecourseReason};
-
 pub fn validate_bill_issue(data: &BillIssueData) -> Result<(), ProtocolValidationError> {
+    // New issue must have a valid nominal amount
+    validate_bill_amount(&data.amount)?;
+    // Issue remains SAT-only until V2 writing is activated
+    as_sat(&data.amount)?;
+
     // anon users can't issue bill
     if let BillParticipant::Anon(_) = data.drawer_public_data {
         return Err(ProtocolValidationError::SignerCantBeAnon);
@@ -664,6 +669,7 @@ mod tests {
     };
 
     use super::*;
+    use bcr_common::{core::amount::Amount, ecash::DEFAULT_CURRENCY_UNIT};
     use rstest::rstest;
 
     fn valid_bill_issue_data() -> BillIssueData {
@@ -675,7 +681,10 @@ mod tests {
             maturity_date: Date::new("2025-11-12").unwrap(),
             drawee: node_id_test(),
             payee: node_id_test_other(),
-            sum: Sum::new_sat(500).expect("sat works"),
+            amount: Amount {
+                amount: 500,
+                unit: DEFAULT_CURRENCY_UNIT,
+            },
             country_of_payment: Country::FR,
             city_of_payment: City::new("Paris").unwrap(),
             file_upload_ids: vec![],

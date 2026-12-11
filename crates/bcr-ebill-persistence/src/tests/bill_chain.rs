@@ -46,7 +46,8 @@ pub fn get_first_block(id: &BillId) -> BillBlock {
     BillBlock::create_block_for_issue(
         id.to_owned(),
         Sha256Hash::new("prevhash"),
-        &BillIssueBlockData::from(bill, None, test_ts(), signed_identity_proof_test()),
+        &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
+            .unwrap(),
         &BcrKeys::from_private_key(&private_key_test()),
         None,
         &BcrKeys::from_private_key(&get_bill_keys().get_private_key()),

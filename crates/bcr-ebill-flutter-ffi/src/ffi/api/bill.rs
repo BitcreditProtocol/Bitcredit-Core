@@ -1,37 +1,4 @@
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use bcr_common::core::{BillId, NodeId};
-use bcr_ebill_api::service::transport_service::propagation::BLOCK_PROPAGATION_THRESHOLD;
-use bcr_ebill_core::{
-    application::{
-        ValidationError,
-        bill::{BillsFilterRole, LightBitcreditBillResult},
-        nostr::PropagationBlockInfo,
-    },
-    protocol::{
-        BitcoinAddress, City, Country, Currency, Date, Name, ProtocolValidationError, Sum,
-        Timestamp,
-        blockchain::{
-            bill::{
-                BillAction, BillIssueData, RecourseReason,
-                participant::{BillAnonParticipant, BillIdentParticipant, BillParticipant},
-            },
-            identity::IdentityType,
-        },
-        crypto::BcrKeys,
-    },
-};
-use flutter_rust_bridge::frb;
-use log::error;
-use std::{str::FromStr, sync::Arc};
-use uuid::Uuid;
-
-use bcr_ebill_api::service::{
-    Error,
-    bill_service::Error as BillServiceError,
-    file_upload_service::{UploadFileHandler, detect_content_type_for_bytes},
-    transport_service::ResyncMode,
-};
-
+use crate::ffi::data::money::parse_bill_currency;
 use crate::ffi::{
     api::identity::{get_current_identity, get_current_identity_node_id},
     context::Context,
@@ -56,6 +23,38 @@ use crate::ffi::{
     error::EbillFfiError,
     get_active_ctx,
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use bcr_common::core::{BillId, NodeId};
+use bcr_ebill_api::service::transport_service::propagation::BLOCK_PROPAGATION_THRESHOLD;
+use bcr_ebill_api::service::{
+    Error,
+    bill_service::Error as BillServiceError,
+    file_upload_service::{UploadFileHandler, detect_content_type_for_bytes},
+    transport_service::ResyncMode,
+};
+use bcr_ebill_core::{
+    application::{
+        ValidationError,
+        bill::{BillsFilterRole, LightBitcreditBillResult},
+        nostr::PropagationBlockInfo,
+    },
+    protocol::{
+        BitcoinAddress, City, Country, Currency, Date, Name, ProtocolValidationError, Sum,
+        Timestamp,
+        blockchain::{
+            bill::{
+                BillAction, BillIssueData, RecourseReason,
+                participant::{BillAnonParticipant, BillIdentParticipant, BillParticipant},
+            },
+            identity::IdentityType,
+        },
+        crypto::BcrKeys,
+    },
+};
+use flutter_rust_bridge::frb;
+use log::error;
+use std::{str::FromStr, sync::Arc};
+use uuid::Uuid;
 
 async fn get_attachment(
     bill_id: &str,
@@ -235,10 +234,11 @@ pub async fn search(
         .map(|n| NodeId::from_str(&n))
         .collect::<Result<_, _>>()
         .map_err(ProtocolValidationError::from)?;
+    let currency = parse_bill_currency(&filter.currency)?;
     let bills = ctx
         .bill_service
         .search_bills(
-            &Currency::sat(),
+            &currency,
             &filter.search_term,
             from,
             to,
@@ -402,7 +402,7 @@ async fn issue_bill(
             drawee: NodeId::from_str(&bill_payload.drawee)
                 .map_err(ProtocolValidationError::from)?,
             payee: NodeId::from_str(&bill_payload.payee).map_err(ProtocolValidationError::from)?,
-            sum: Sum::new_sat_from_str(&bill_payload.sum)?,
+            amount: bill_payload.amount.try_into()?,
             country_of_payment: Country::parse(&bill_payload.country_of_payment)?,
             city_of_payment: City::new(bill_payload.city_of_payment)?,
             file_upload_ids: parsed_file_upload_ids,

@@ -209,7 +209,7 @@ impl BillService {
             id: bill_id.clone(),
             country_of_issuing: data.country_of_issuing,
             city_of_issuing: data.city_of_issuing,
-            sum: data.sum,
+            amount: data.amount,
             maturity_date: data.maturity_date,
             issue_date: data.issue_date,
             country_of_payment: data.country_of_payment,
@@ -238,12 +238,12 @@ impl BillService {
                 ProtocolValidationError::NoSignerIdentityProof.into(),
             ));
         };
-        let block_data = BillIssueBlockData::from(
+        let block_data = BillIssueBlockData::try_from_bill(
             bill.clone(),
             signing_keys.signatory_identity,
             data.timestamp,
             identity_proof,
-        );
+        )?;
         block_data.validate()?;
 
         // prepare
