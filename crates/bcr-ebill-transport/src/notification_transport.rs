@@ -1,10 +1,6 @@
-use std::collections::HashMap;
-use std::str::FromStr;
-use std::sync::Arc;
-
+use crate::PushApi;
 use async_trait::async_trait;
 use bcr_common::core::{BillId, NodeId};
-
 use bcr_ebill_api::Config;
 use bcr_ebill_api::external::email::EmailClientApi;
 use bcr_ebill_api::service::transport_service::NotificationTransportServiceApi;
@@ -15,15 +11,16 @@ use bcr_ebill_core::application::notification::{
     Notification, NotificationLevel, NotificationType,
 };
 use bcr_ebill_core::{
-    protocol::Sum,
     protocol::blockchain::bill::participant::BillParticipant,
     protocol::event::{ActionType, BillChainEventPayload, BillEventType, Event},
+    protocol::money::Amount,
 };
 use bcr_ebill_persistence::NotificationStoreApi;
 use bcr_ebill_persistence::traits::notification::{EmailNotificationStoreApi, NotificationFilter};
 use log::{debug, error};
-
-use crate::PushApi;
+use std::collections::HashMap;
+use std::str::FromStr;
+use std::sync::Arc;
 
 pub struct NotificationTransportService {
     notification_store: Arc<dyn NotificationStoreApi>,
@@ -57,7 +54,7 @@ impl NotificationTransportService {
         bill_id: &BillId,
         event_type: BillEventType,
         action_type: Option<ActionType>,
-        sum: Option<Sum>,
+        amount: Option<Amount>,
     ) -> Result<()> {
         debug!(
             "Local bill notification: type={:?} bill_id={} recipient={} action={:?}",
@@ -67,7 +64,7 @@ impl NotificationTransportService {
             event_type: event_type.clone(),
             bill_id: bill_id.to_owned(),
             action_type,
-            sum,
+            amount,
             sender_node_id: None,
             sender_name: None,
         };
@@ -189,11 +186,12 @@ impl NotificationTransportServiceApi for NotificationTransportService {
         bill_id: &BillId,
         event_type: BillEventType,
         action_type: Option<ActionType>,
-        sum: Option<Sum>,
+        amount: Option<Amount>,
     ) -> Result<()> {
-        self.create_bill_notification(node_id, bill_id, event_type, action_type, sum)
+        self.create_bill_notification(node_id, bill_id, event_type, action_type, amount)
             .await
     }
+
     async fn create_general_notification(
         &self,
         node_id: &NodeId,
@@ -227,7 +225,7 @@ impl NotificationTransportServiceApi for NotificationTransportService {
         &self,
         sender_node_id: &NodeId,
         bill_id: &BillId,
-        sum: Option<Sum>,
+        amount: Option<Amount>,
         timed_out_action: ActionType,
         recipients: Vec<BillParticipant>,
         holder: &NodeId,
@@ -247,7 +245,7 @@ impl NotificationTransportServiceApi for NotificationTransportService {
                 bill_id,
                 event_type.clone(),
                 Some(ActionType::CheckBill),
-                sum.clone(),
+                amount,
             )
             .await?;
 
@@ -255,7 +253,7 @@ impl NotificationTransportServiceApi for NotificationTransportService {
                 event_type,
                 bill_id: bill_id.to_owned(),
                 action_type: Some(ActionType::CheckBill),
-                sum,
+                amount,
                 sender_node_id: Some(sender_node_id.clone()),
                 sender_name: None,
             };
@@ -338,22 +336,8 @@ impl NotificationTransportServiceApi for NotificationTransportService {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use bcr_common::core::{BillId, NodeId};
-    use bcr_ebill_api::service::transport_service::NotificationTransportServiceApi;
-    use bcr_ebill_core::{
-        application::notification::{Notification, NotificationLevel},
-        protocol::Email,
-        protocol::Sum,
-        protocol::blockchain::bill::participant::BillParticipant,
-        protocol::crypto::BcrKeys,
-        protocol::event::ActionType,
-    };
-    use bcr_ebill_persistence::traits::notification::NotificationFilter;
-    use mockall::predicate::eq;
-
     use crate::{
+        handler::test_utils::sat_amount_test,
         notification_transport::NotificationTransportService,
         push_notification::MockPushApi,
         test_utils::{
@@ -362,8 +346,19 @@ mod tests {
             test_cfg,
         },
     };
-
+    use bcr_common::core::{BillId, NodeId};
     use bcr_ebill_api::service::transport_service::Error;
+    use bcr_ebill_api::service::transport_service::NotificationTransportServiceApi;
+    use bcr_ebill_core::{
+        application::notification::{Notification, NotificationLevel},
+        protocol::Email,
+        protocol::blockchain::bill::participant::BillParticipant,
+        protocol::crypto::BcrKeys,
+        protocol::event::ActionType,
+    };
+    use bcr_ebill_persistence::traits::notification::NotificationFilter;
+    use mockall::predicate::eq;
+    use std::sync::Arc;
 
     #[tokio::test]
     async fn test_send_request_to_action_timed_out_event() {
@@ -403,7 +398,7 @@ mod tests {
             .send_request_to_action_timed_out_event(
                 &node_id_test(),
                 &bill_id_test(),
-                Some(Sum::new_sat(100).expect("sat works")),
+                Some(sat_amount_test(100)),
                 ActionType::PayBill,
                 recipients.clone(),
                 &node_id_test(),
@@ -417,7 +412,7 @@ mod tests {
             .send_request_to_action_timed_out_event(
                 &node_id_test(),
                 &bill_id_test(),
-                Some(Sum::new_sat(100).expect("sat works")),
+                Some(sat_amount_test(100)),
                 ActionType::AcceptBill,
                 recipients.clone(),
                 &node_id_test(),
@@ -454,7 +449,7 @@ mod tests {
             .send_request_to_action_timed_out_event(
                 &node_id_test(),
                 &bill_id_test(),
-                Some(Sum::new_sat(100).expect("sat works")),
+                Some(sat_amount_test(100)),
                 ActionType::CheckBill,
                 recipients.clone(),
                 &node_id_test(),

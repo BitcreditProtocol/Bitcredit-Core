@@ -3,6 +3,7 @@
 //! Legacy V1 payloads are decoded and upcast without modifying the original signed bytes
 
 use super::BillOpCode;
+use super::BitcreditBill;
 use super::block::{
     BillAcceptBlockData, BillEndorseBlockData, BillIdentParticipantBlockData, BillIssueBlockData,
     BillMintBlockData, BillOfferToSellBlockData, BillParticipantBlockData, BillPaymentBlockData,
@@ -16,6 +17,7 @@ use crate::protocol::blockchain::{BlockPayloadCodec, Error, Result as BlockResul
 use crate::protocol::constants::{
     ACCEPT_DEADLINE_SECONDS, PAYMENT_DEADLINE_SECONDS, RECOURSE_DEADLINE_SECONDS,
 };
+use crate::protocol::money::validate_bill_amount;
 use crate::protocol::money::{
     Amount, ExchangeRate, RatedAmount, calculate_settlement_amount, legacy_sat_amount,
     sat_identity_rate, validate_settlement_amount,
@@ -24,11 +26,42 @@ use crate::protocol::{
     BitcoinAddress, City, Country, Date, File, PostalAddress, ProtocolValidationError, Timestamp,
     Validate,
 };
+use crate::protocol::{EmailIdentityProofData, SignedIdentityProof};
 use bcr_common::core::BillId;
 use borsh_derive::{BorshDeserialize, BorshSerialize};
 use serde::Serialize;
 
-use crate::protocol::money::validate_bill_amount;
+impl BillIssueBlockDataV2 {
+    pub fn try_from_bill(
+        value: BitcreditBill,
+        signatory: Option<BillSignatoryBlockData>,
+        timestamp: Timestamp,
+        identity_proof: (SignedIdentityProof, EmailIdentityProofData),
+    ) -> Result<Self, ProtocolValidationError> {
+        validate_bill_amount(&value.amount)?;
+        let signing_address = value.drawer.postal_address.clone();
+        Ok(Self {
+            id: value.id,
+            country_of_issuing: value.country_of_issuing,
+            city_of_issuing: value.city_of_issuing,
+            drawee: value.drawee.into(),
+            drawer: value.drawer.into(),
+            payee: value.payee.into(),
+            amount: value.amount,
+            maturity_date: value.maturity_date,
+            issue_date: value.issue_date,
+            country_of_payment: value.country_of_payment,
+            city_of_payment: value.city_of_payment,
+            files: value.files,
+            signatory,
+            signing_timestamp: timestamp,
+            signing_address,
+            signer_identity_proof: identity_proof.into(),
+            arbitration_offer_text: None,
+            bill_text: None,
+        })
+    }
+}
 
 #[derive(BorshSerialize, BorshDeserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct BillPaymentBlockDataV2 {

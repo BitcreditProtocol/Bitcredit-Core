@@ -4,10 +4,10 @@ use bcr_common::core::{BillId, NodeId};
 use bcr_ebill_core::{
     application::ServiceTraitBounds,
     application::notification::{Notification, NotificationLevel},
-    protocol::Sum,
     protocol::blockchain::bill::participant::BillParticipant,
     protocol::event::ActionType,
     protocol::event::{BillChainEventPayload, BillEventType, Event},
+    protocol::money::Amount,
 };
 use bcr_ebill_persistence::traits::notification::NotificationFilter;
 use std::collections::HashMap;
@@ -50,7 +50,7 @@ pub trait NotificationTransportServiceApi: ServiceTraitBounds {
         bill_id: &BillId,
         event_type: BillEventType,
         action_type: Option<ActionType>,
-        sum: Option<Sum>,
+        amount: Option<Amount>,
     ) -> Result<()>;
 
     /// Creates a general (non-bill, non-company) notification for the given node.
@@ -74,7 +74,7 @@ pub trait NotificationTransportServiceApi: ServiceTraitBounds {
         &self,
         sender_node_id: &NodeId,
         bill_id: &BillId,
-        sum: Option<Sum>,
+        amount: Option<Amount>,
         timed_out_action: ActionType,
         recipients: Vec<BillParticipant>,
         holder: &NodeId,

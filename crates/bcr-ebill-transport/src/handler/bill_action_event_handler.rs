@@ -11,8 +11,8 @@ use bcr_ebill_core::application::notification::{
 };
 use bcr_ebill_core::protocol::event::BillChainEventPayload;
 use bcr_ebill_core::protocol::event::BillEventType;
-use bcr_ebill_core::protocol::event::Event;
 use bcr_ebill_core::protocol::event::EventEnvelope;
+use bcr_ebill_core::protocol::event::decode_bill_notification;
 use bcr_ebill_persistence::NotificationStoreApi;
 use log::{debug, error, trace, warn};
 use std::sync::Arc;
@@ -201,10 +201,10 @@ impl NotificationHandlerApi for BillActionEventHandler {
     ) -> Result<()> {
         debug!("incoming bill chain event for {node_id} in action event handler");
         let event_id = evt.as_ref().map(|e| e.id.to_string());
-        if let Ok(decoded) = Event::<BillChainEventPayload>::try_from(event.clone()) {
+        if let Ok(decoded) = decode_bill_notification(&event) {
             if let Err(e) = self
                 .create_notification(
-                    &decoded.data,
+                    &decoded,
                     node_id,
                     sender.ok_or(Error::Network(
                         "No original event for notification handler".to_string(),
@@ -229,15 +229,20 @@ fn event_description(event_type: &BillEventType) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::handler::{
         MockBillChainEventProcessorApi,
-        test_utils::{MockNotificationStore, MockPushService, get_test_nostr_event},
+        test_utils::{
+            MockNotificationStore, MockPushService, get_test_nostr_event, sat_amount_test,
+        },
     };
-    use bcr_ebill_core::{protocol::PublicKey, protocol::Sum, protocol::event::ActionType};
+    use bcr_ebill_core::protocol::SumV1;
+    use bcr_ebill_core::protocol::event::Event;
+    use bcr_ebill_core::protocol::event::{BillChainEventPayloadV1, encode_bill_notification};
+    use bcr_ebill_core::protocol::money::{Amount, CurrencyUnit};
+    use bcr_ebill_core::{protocol::PublicKey, protocol::event::ActionType};
     use mockall::predicate::{always, eq};
     use std::str::FromStr;
-
-    use super::*;
 
     #[tokio::test]
     async fn test_fails_to_add_notification_for_unknown_chain() {
@@ -271,7 +276,7 @@ mod tests {
             BillChainEventPayload {
                 bill_id: bill_id_test(),
                 event_type: BillEventType::BillAcceptanceRequested,
-                sum: Some(Sum::new_sat(500).expect("sat works")),
+                amount: Some(sat_amount_test(500)),
                 action_type: Some(ActionType::AcceptBill),
                 sender_node_id: None,
                 sender_name: None,
@@ -314,7 +319,7 @@ mod tests {
             BillChainEventPayload {
                 bill_id: bill_id_test(),
                 event_type: BillEventType::BillBlock,
-                sum: None,
+                amount: None,
                 action_type: None,
                 sender_node_id: None,
                 sender_name: None,
@@ -332,8 +337,11 @@ mod tests {
             .expect("Event should be handled");
     }
 
+    #[rstest::rstest]
+    #[case("1.0")]
+    #[case("2.0")]
     #[tokio::test]
-    async fn test_creates_notification_for_simple_action_event() {
+    async fn test_creates_notification_for_simple_action_event(#[case] version: &str) {
         let (mut notification_store, mut push_service, mut chain_processor) = create_mocks();
 
         // given bill chain valid
@@ -366,16 +374,44 @@ mod tests {
             .times(1)
             .returning(|_, _, _| Ok(None));
 
+        let expected_amount = if version == "1.0" {
+            Amount {
+                amount: 500,
+                unit: CurrencyUnit::new("sat").unwrap(),
+            }
+        } else {
+            Amount {
+                amount: 10_000,
+                unit: CurrencyUnit::new("usd").unwrap(),
+            }
+        };
+
         // store new notification
-        notification_store.expect_add().times(1).returning(|_| {
-            Ok(Notification::new_bill_notification(
-                &bill_id_test(),
-                &node_id_test(),
-                "description",
-                None,
-                NotificationLevel::ActionRequired,
-            ))
-        });
+        notification_store
+            .expect_add()
+            .times(1)
+            .withf(move |notification| {
+                let Some(payload) = notification.payload.as_ref() else {
+                    return false;
+                };
+                if payload.get("sum").is_some() {
+                    return false;
+                }
+                let Ok(decoded) = serde_json::from_value::<BillChainEventPayload>(payload.clone())
+                else {
+                    return false;
+                };
+                decoded.amount == Some(expected_amount)
+            })
+            .returning(|_| {
+                Ok(Notification::new_bill_notification(
+                    &bill_id_test(),
+                    &node_id_test(),
+                    "description",
+                    None,
+                    NotificationLevel::ActionRequired,
+                ))
+            });
 
         // send push notification
         push_service.expect_send().times(1).returning(|_| ());
@@ -385,21 +421,36 @@ mod tests {
             Arc::new(push_service),
             Arc::new(chain_processor),
         );
-        let event = Event::new(
-            EventType::Bill,
-            BillChainEventPayload {
+
+        let envelope = if version == "1.0" {
+            let legacy = BillChainEventPayloadV1 {
                 bill_id: bill_id_test(),
                 event_type: BillEventType::BillAcceptanceRequested,
-                sum: Some(Sum::new_sat(500).expect("sat works")),
+                sum: Some(SumV1::new_sat(500).unwrap()),
                 action_type: Some(ActionType::AcceptBill),
                 sender_node_id: None,
                 sender_name: None,
-            },
-        );
+            };
+            EventEnvelope {
+                event_type: EventType::Bill,
+                version: "1.0".to_owned(),
+                data: borsh::to_vec(&legacy).unwrap(),
+            }
+        } else {
+            let event = Event::new_bill(BillChainEventPayload {
+                bill_id: bill_id_test(),
+                event_type: BillEventType::BillAcceptanceRequested,
+                amount: Some(expected_amount),
+                action_type: Some(ActionType::AcceptBill),
+                sender_node_id: None,
+                sender_name: None,
+            });
+            encode_bill_notification(&event).unwrap()
+        };
 
         handler
             .handle_event(
-                event.try_into().expect("Envelope from event"),
+                envelope,
                 &node_id_test(),
                 Some(get_test_nostr_event().pubkey),
                 Some(Box::new(get_test_nostr_event())),
@@ -474,7 +525,7 @@ mod tests {
             BillChainEventPayload {
                 bill_id: bill_id_test(),
                 event_type: BillEventType::BillAcceptanceRequested,
-                sum: Some(Sum::new_sat(500).expect("sat works")),
+                amount: Some(sat_amount_test(500)),
                 action_type: Some(ActionType::AcceptBill),
                 sender_node_id: None,
                 sender_name: None,

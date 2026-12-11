@@ -7058,7 +7058,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       mintRequestId: dco_decode_String(arr[0]),
       keysetId: dco_decode_String(arr[1]),
       expirationTimestamp: dco_decode_u_64(arr[2]),
-      discountedSum: dco_decode_String(arr[3]),
+      discountedAmount: dco_decode_amount_ffi(arr[3]),
       proofs: dco_decode_opt_String(arr[4]),
       proofsSpent: dco_decode_bool(arr[5]),
     );
@@ -11034,14 +11034,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_mintRequestId = sse_decode_String(deserializer);
     var var_keysetId = sse_decode_String(deserializer);
     var var_expirationTimestamp = sse_decode_u_64(deserializer);
-    var var_discountedSum = sse_decode_String(deserializer);
+    var var_discountedAmount = sse_decode_amount_ffi(deserializer);
     var var_proofs = sse_decode_opt_String(deserializer);
     var var_proofsSpent = sse_decode_bool(deserializer);
     return MintOfferFfi(
       mintRequestId: var_mintRequestId,
       keysetId: var_keysetId,
       expirationTimestamp: var_expirationTimestamp,
-      discountedSum: var_discountedSum,
+      discountedAmount: var_discountedAmount,
       proofs: var_proofs,
       proofsSpent: var_proofsSpent,
     );
@@ -14883,7 +14883,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.mintRequestId, serializer);
     sse_encode_String(self.keysetId, serializer);
     sse_encode_u_64(self.expirationTimestamp, serializer);
-    sse_encode_String(self.discountedSum, serializer);
+    sse_encode_amount_ffi(self.discountedAmount, serializer);
     sse_encode_opt_String(self.proofs, serializer);
     sse_encode_bool(self.proofsSpent, serializer);
   }

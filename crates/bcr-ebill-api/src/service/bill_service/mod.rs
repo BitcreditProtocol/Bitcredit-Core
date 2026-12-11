@@ -279,7 +279,7 @@ pub trait BillServiceApi: ServiceTraitBounds {
     fn link_to_pay(
         &self,
         address: &BitcoinAddress,
-        settlement_sats: u64,
+        settlement_sats: bitcoin::Amount,
         bill_id: &BillId,
     ) -> String;
 

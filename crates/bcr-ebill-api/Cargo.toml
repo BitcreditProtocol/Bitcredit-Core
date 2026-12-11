@@ -44,3 +44,4 @@ base64.workspace = true
 mockall.workspace = true
 tokio.workspace = true
 mockito.workspace = true
+bcr-ebill-core = { workspace = true, features = ["legacy-test-utils"] }

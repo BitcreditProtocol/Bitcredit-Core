@@ -1,8 +1,7 @@
 use super::{BillAction, Result, error::Error, service::BillService};
 use crate::util::validate_node_id_network;
 use bcr_common::core::{BillId, NodeId};
-use bcr_ebill_core::protocol::blockchain::bill::validation::validate_legacy_action_money;
-use bcr_ebill_core::protocol::money::legacy_sat_sum_for_write;
+use bcr_ebill_core::protocol::blockchain::bill::validation::validate_v2_action_money;
 use bcr_ebill_core::{
     application::identity::IdentityWithAll,
     protocol::{
@@ -11,15 +10,15 @@ use bcr_ebill_core::{
             self, Block, Blockchain,
             bill::{
                 BillBlock, BillBlockchain, BillOpCode, BitcreditBill, RecourseReason,
-                block::{
-                    BillAcceptBlockData, BillEndorseBlockData, BillMintBlockData,
-                    BillOfferToSellBlockData, BillPaymentBlockData, BillRecourseBlockData,
-                    BillRecourseReasonBlockData, BillRejectBlockData, BillRejectToBuyBlockData,
-                    BillRequestRecourseBlockData, BillRequestToAcceptBlockData,
-                    BillRequestToPayBlockData, BillSellBlockData, BillSignatoryBlockData,
-                    ContactType,
-                },
+                block::{BillRecourseReasonBlockData, BillSignatoryBlockData, ContactType},
                 participant::BillParticipant,
+                payload_v2::{
+                    BillAcceptBlockDataV2, BillEndorseBlockDataV2, BillMintBlockDataV2,
+                    BillOfferToSellBlockDataV2, BillPaymentBlockDataV2, BillRecourseBlockDataV2,
+                    BillRejectBlockDataV2, BillRejectToBuyBlockDataV2,
+                    BillRequestRecourseBlockDataV2, BillRequestToAcceptBlockDataV2,
+                    BillRequestToPayBlockDataV2, BillSellBlockDataV2,
+                },
             },
             company::{
                 CompanyBlock, CompanyBlockchain, CompanyOpCode, CompanyValidateActionData,
@@ -64,7 +63,7 @@ impl BillService {
         identity: &IdentityWithAll,
         timestamp: Timestamp,
     ) -> Result<BillBlock> {
-        validate_legacy_action_money(bill_action, &bill.amount)?;
+        validate_v2_action_money(bill_action, &bill.amount)?;
         let bill_id = bill.id.clone();
         let signing_keys = self.get_bill_signing_keys(signer_public_data, signer_keys, identity)?;
         let previous_block = blockchain.get_latest_block();
@@ -91,7 +90,7 @@ impl BillService {
             // has to be ident to accept
             BillAction::Accept => {
                 if let BillParticipant::Ident(signer) = signer_public_data {
-                    let block_data = BillAcceptBlockData {
+                    let block_data = BillAcceptBlockDataV2 {
                         accepter: signer.clone().into(),
                         signatory: signing_keys.signatory_identity,
                         signing_timestamp: timestamp,
@@ -101,6 +100,7 @@ impl BillService {
                                 ProtocolValidationError::NoSignerIdentityProof.into(),
                             ))?
                             .into(),
+                        files: Vec::new(),
                     };
                     // nothing to validate - all checked via type system
                     BillBlock::create_block_for_accept(
@@ -121,7 +121,7 @@ impl BillService {
             }
             // can req to accept as anon
             BillAction::RequestAcceptance(acceptance_deadline_timestamp) => {
-                let block_data = BillRequestToAcceptBlockData {
+                let block_data = BillRequestToAcceptBlockDataV2 {
                     requester: if holder_is_anon {
                         // if holder is anon, we need to continue as anon
                         signer_public_data.as_anon().into()
@@ -144,6 +144,7 @@ impl BillService {
                         identity_proof.map(|sp| sp.into())
                     },
                     acceptance_deadline_timestamp: *acceptance_deadline_timestamp,
+                    files: Vec::new(),
                 };
                 block_data.validate()?;
                 BillBlock::create_block_for_request_to_accept(
@@ -159,7 +160,7 @@ impl BillService {
             }
             // can req to pay as anon
             BillAction::RequestToPay(
-                _rate,
+                rate,
                 payment_deadline_timestamp,
                 optional_mint_payment_address,
             ) => {
@@ -209,22 +210,20 @@ impl BillService {
                         self.config.bitcoin_network(),
                     )?
                 };
-                let legacy_issue_sum = blockchain
-                    .get_legacy_issue_sum(bill_keys)
-                    .map_err(|e| Error::Protocol(e.into()))?;
                 // calculate payment address with unique tweak
-                let block_data = BillRequestToPayBlockData {
+                let block_data = BillRequestToPayBlockDataV2 {
                     requester: if holder_is_anon {
                         // if holder is anon, we need to continue as anon
                         signer_public_data.as_anon().into()
                     } else {
                         signer_public_data.clone().into()
                     },
-                    payment_data: BillPaymentBlockData {
-                        sum: legacy_issue_sum,
-                        payment_address: address_to_pay,
-                        payment_deadline: *payment_deadline_timestamp,
-                    },
+                    payment_data: BillPaymentBlockDataV2::new(
+                        bill.amount,
+                        *rate,
+                        address_to_pay,
+                        *payment_deadline_timestamp,
+                    )?,
                     signatory: signatory_for_signer(
                         holder_is_anon,
                         signing_keys.signatory_identity,
@@ -240,6 +239,7 @@ impl BillService {
                     } else {
                         identity_proof.map(|sp| sp.into())
                     },
+                    files: Vec::new(),
                 };
                 block_data.validate()?;
                 BillBlock::create_block_for_request_to_pay(
@@ -257,21 +257,13 @@ impl BillService {
             BillAction::RequestRecourse(
                 recoursee,
                 recourse_reason,
-                _rate,
+                rate,
                 recourse_deadline_timestamp,
             ) => {
                 validate_node_id_network(&recoursee.node_id, self.config.bitcoin_network())?;
-                let (sum, reason) = match recourse_reason {
-                    RecourseReason::Accept => {
-                        let legacy_issue_sum = blockchain
-                            .get_legacy_issue_sum(bill_keys)
-                            .map_err(|e| Error::Protocol(e.into()))?;
-                        (legacy_issue_sum, BillRecourseReasonBlockData::Accept)
-                    }
-                    RecourseReason::Pay(amount) => (
-                        legacy_sat_sum_for_write(amount)?,
-                        BillRecourseReasonBlockData::Pay,
-                    ),
+                let (amount, reason) = match recourse_reason {
+                    RecourseReason::Accept => (bill.amount, BillRecourseReasonBlockData::Accept),
+                    RecourseReason::Pay(amount) => (*amount, BillRecourseReasonBlockData::Pay),
                 };
                 // calculate payment address with unique tweak
                 let address_to_pay = get_address_to_pay(
@@ -286,7 +278,7 @@ impl BillService {
                     self.config.bitcoin_network(),
                 )?;
 
-                let block_data = BillRequestRecourseBlockData {
+                let block_data = BillRequestRecourseBlockDataV2 {
                     recourser: if holder_is_anon {
                         // if holder is anon, we need to continue as anon
                         signer_public_data.as_anon().into()
@@ -294,11 +286,12 @@ impl BillService {
                         signer_public_data.clone().into()
                     },
                     recoursee: recoursee.clone().into(),
-                    payment_data: BillPaymentBlockData {
-                        sum,
-                        payment_address: address_to_pay,
-                        payment_deadline: *recourse_deadline_timestamp,
-                    },
+                    payment_data: BillPaymentBlockDataV2::new(
+                        amount,
+                        *rate,
+                        address_to_pay,
+                        *recourse_deadline_timestamp,
+                    )?,
                     recourse_reason: reason,
                     signatory: signatory_for_signer(
                         holder_is_anon,
@@ -315,6 +308,7 @@ impl BillService {
                     } else {
                         identity_proof.map(|sp| sp.into())
                     },
+                    files: Vec::new(),
                 };
                 block_data.validate()?;
                 BillBlock::create_block_for_request_recourse(
@@ -331,7 +325,7 @@ impl BillService {
             // can be anon to recourse
             BillAction::Recourse(recoursee) => {
                 validate_node_id_network(&recoursee.node_id, self.config.bitcoin_network())?;
-                let block_data = BillRecourseBlockData {
+                let block_data = BillRecourseBlockDataV2 {
                     recourser: if holder_is_anon {
                         // if holder is anon, we need to continue as anon
                         signer_public_data.as_anon().into()
@@ -354,6 +348,7 @@ impl BillService {
                     } else {
                         identity_proof.map(|sp| sp.into())
                     },
+                    files: Vec::new(),
                 };
                 block_data.validate()?;
                 BillBlock::create_block_for_recourse(
@@ -370,7 +365,7 @@ impl BillService {
             // can be anon to mint
             BillAction::Mint(mint, amount) => {
                 validate_node_id_network(&mint.node_id(), self.config.bitcoin_network())?;
-                let block_data = BillMintBlockData {
+                let block_data = BillMintBlockDataV2 {
                     endorser: if holder_is_anon {
                         // if holder is anon, we need to continue as anon
                         signer_public_data.as_anon().into()
@@ -378,7 +373,7 @@ impl BillService {
                         signer_public_data.clone().into()
                     },
                     endorsee: mint.clone().into(),
-                    sum: legacy_sat_sum_for_write(amount)?,
+                    amount: *amount,
                     signatory: signatory_for_signer(
                         holder_is_anon,
                         signing_keys.signatory_identity,
@@ -394,6 +389,7 @@ impl BillService {
                     } else {
                         identity_proof.map(|sp| sp.into())
                     },
+                    files: Vec::new(),
                 };
                 block_data.validate()?;
                 BillBlock::create_block_for_mint(
@@ -422,7 +418,7 @@ impl BillService {
                     .map_err(|e| Error::Protocol(e.into()))?,
                     self.config.bitcoin_network(),
                 )?;
-                let block_data = BillOfferToSellBlockData {
+                let block_data = BillOfferToSellBlockDataV2 {
                     seller: if holder_is_anon {
                         // if holder is anon, we need to continue as anon
                         signer_public_data.as_anon().into()
@@ -430,11 +426,12 @@ impl BillService {
                         signer_public_data.clone().into()
                     },
                     buyer: buyer.clone().into(),
-                    payment_data: BillPaymentBlockData {
-                        sum: legacy_sat_sum_for_write(&rated_amount.amount())?,
-                        payment_address: address_to_pay,
-                        payment_deadline: *buying_deadline_timestamp,
-                    },
+                    payment_data: BillPaymentBlockDataV2::new(
+                        rated_amount.amount(),
+                        rated_amount.rate(),
+                        address_to_pay,
+                        *buying_deadline_timestamp,
+                    )?,
                     signatory: signatory_for_signer(
                         holder_is_anon,
                         signing_keys.signatory_identity,
@@ -450,6 +447,7 @@ impl BillService {
                     } else {
                         identity_proof.map(|sp| sp.into())
                     },
+                    files: Vec::new(),
                 };
                 block_data.validate()?;
                 BillBlock::create_block_for_offer_to_sell(
@@ -466,7 +464,7 @@ impl BillService {
             // can be anon to sell
             BillAction::Sell(buyer) => {
                 validate_node_id_network(&buyer.node_id(), self.config.bitcoin_network())?;
-                let block_data = BillSellBlockData {
+                let block_data = BillSellBlockDataV2 {
                     seller: if holder_is_anon {
                         // if holder is anon, we need to continue as anon
                         signer_public_data.as_anon().into()
@@ -489,6 +487,7 @@ impl BillService {
                     } else {
                         identity_proof.map(|sp| sp.into())
                     },
+                    files: Vec::new(),
                 };
                 block_data.validate()?;
                 BillBlock::create_block_for_sell(
@@ -505,7 +504,7 @@ impl BillService {
             // can be anon to endorse
             BillAction::Endorse(endorsee) => {
                 validate_node_id_network(&endorsee.node_id(), self.config.bitcoin_network())?;
-                let block_data = BillEndorseBlockData {
+                let block_data = BillEndorseBlockDataV2 {
                     endorser: if holder_is_anon {
                         // if holder is anon, we need to continue as anon
                         signer_public_data.as_anon().into()
@@ -528,6 +527,7 @@ impl BillService {
                     } else {
                         identity_proof.map(|sp| sp.into())
                     },
+                    files: Vec::new(),
                 };
                 block_data.validate()?;
                 BillBlock::create_block_for_endorse(
@@ -544,7 +544,7 @@ impl BillService {
             // has to be ident to reject acceptance
             BillAction::RejectAcceptance => {
                 if let BillParticipant::Ident(signer) = signer_public_data {
-                    let block_data = BillRejectBlockData {
+                    let block_data = BillRejectBlockDataV2 {
                         rejecter: signer.clone().into(),
                         signatory: signing_keys.signatory_identity,
                         signing_timestamp: timestamp,
@@ -554,6 +554,7 @@ impl BillService {
                                 ProtocolValidationError::NoSignerIdentityProof.into(),
                             ))?
                             .into(),
+                        files: Vec::new(),
                     };
                     // nothing to validate - all checked via type system
                     BillBlock::create_block_for_reject_to_accept(
@@ -574,7 +575,7 @@ impl BillService {
             }
             // can be anon to reject buying
             BillAction::RejectBuying => {
-                let block_data = BillRejectToBuyBlockData {
+                let block_data = BillRejectToBuyBlockDataV2 {
                     rejecter: if holder_is_anon {
                         // if holder is anon, we need to continue as anon
                         signer_public_data.as_anon().into()
@@ -596,6 +597,7 @@ impl BillService {
                     } else {
                         identity_proof.map(|sp| sp.into())
                     },
+                    files: Vec::new(),
                 };
                 // nothing to validate - all checked via type system
                 BillBlock::create_block_for_reject_to_buy(
@@ -612,7 +614,7 @@ impl BillService {
             // has to be ident to reject payment
             BillAction::RejectPayment => {
                 if let BillParticipant::Ident(signer) = signer_public_data {
-                    let block_data = BillRejectBlockData {
+                    let block_data = BillRejectBlockDataV2 {
                         rejecter: signer.clone().into(),
                         signatory: signing_keys.signatory_identity,
                         signing_timestamp: timestamp,
@@ -622,6 +624,7 @@ impl BillService {
                                 ProtocolValidationError::NoSignerIdentityProof.into(),
                             ))?
                             .into(),
+                        files: Vec::new(),
                     };
                     // nothing to validate - all checked via type system
                     BillBlock::create_block_for_reject_to_pay(
@@ -643,7 +646,7 @@ impl BillService {
             // has to be ident to reject recourse
             BillAction::RejectPaymentForRecourse => {
                 if let BillParticipant::Ident(signer) = signer_public_data {
-                    let block_data = BillRejectBlockData {
+                    let block_data = BillRejectBlockDataV2 {
                         rejecter: signer.clone().into(),
                         signatory: signing_keys.signatory_identity,
                         signing_timestamp: timestamp,
@@ -653,6 +656,7 @@ impl BillService {
                                 ProtocolValidationError::NoSignerIdentityProof.into(),
                             ))?
                             .into(),
+                        files: Vec::new(),
                     };
                     // nothing to validate - all checked via type system
                     BillBlock::create_block_for_reject_to_pay_recourse(

@@ -50,7 +50,7 @@ class _HarnessPageState extends State<HarnessPage> {
         _activeEnvironment.spec.defaultMintNodeId;
   }
 
-  final _currency = TextEditingController(text: 'SAT');
+  final _currency = TextEditingController(text: 'sat');
   final _generalSearch = TextEditingController();
 
   final _filePath = TextEditingController();
@@ -84,6 +84,7 @@ class _HarnessPageState extends State<HarnessPage> {
   final _billEndorseeNodeId = TextEditingController();
   final _billSum = TextEditingController(text: '9000');
   final _actionSum = TextEditingController(text: '500');
+  final _exchangeRate = TextEditingController(text: '2150.0');
   final _deadlineDays = TextEditingController(text: '3');
   final _billSearch = TextEditingController();
   final _mintNodeId = TextEditingController();
@@ -938,6 +939,7 @@ class _HarnessPageState extends State<HarnessPage> {
     return _section('Bills - actions', [
       _field('Endorsee / buyer / recoursee node ID', _billEndorseeNodeId, width: 520),
       _field('Action sum', _actionSum, width: 180),
+      _field('Exchange Rate', _exchangeRate, width: 180),
       _field('Deadline days', _deadlineDays, width: 150),
       _button('Endorse', () async {
         await bill_api.endorseBill(
@@ -978,7 +980,7 @@ class _HarnessPageState extends State<HarnessPage> {
         await bill_api.requestToPay(
           requestToPayBillPayload: bill_data.RequestToPayBitcreditBillPayload(
             billId: _required(_billId, 'Bill ID'),
-            exchangeRate: money_data.ExchangeRateFfi(rate: '1.0', base: _currency.text.trim(), quote: _currency.text.trim()),
+            exchangeRate: money_data.ExchangeRateFfi(rate: _required(_exchangeRate, 'Exchange Rate'), base: _currency.text.trim(), quote: 'sat'),
             paymentDeadline: _deadline(),
           ),
         );
@@ -1444,7 +1446,7 @@ class _HarnessPageState extends State<HarnessPage> {
       maturityDate: maturityDate,
       payee: type == BigInt.zero ? counterparty : identity.nodeId,
       drawee: type == BigInt.zero ? identity.nodeId : counterparty,
-      amount: money_data.AmountFfi(amount: BigInt.parse(_required(_billSum, 'Bill sum')), unit: 'sat'),
+      amount: money_data.AmountFfi(amount: BigInt.parse(_required(_billSum, 'Bill sum')), unit: _currency.text.trim()),
       countryOfPayment: 'GB',
       cityOfPayment: 'London',
       fileUploadIds: _fileUploadId.text.trim().isEmpty ? const [] : [_fileUploadId.text.trim()],

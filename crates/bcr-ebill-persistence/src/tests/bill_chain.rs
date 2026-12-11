@@ -43,7 +43,7 @@ pub fn get_first_block(id: &BillId) -> BillBlock {
         bitcoin::Network::Testnet,
     ));
 
-    BillBlock::create_block_for_issue(
+    BillBlock::create_legacy_block_for_issue(
         id.to_owned(),
         Sha256Hash::new("prevhash"),
         &BillIssueBlockData::try_from_bill(bill, None, test_ts(), signed_identity_proof_test())
@@ -57,7 +57,7 @@ pub fn get_first_block(id: &BillId) -> BillBlock {
 }
 
 fn get_second_block(block: &BillBlock) -> BillBlock {
-    BillBlock::create_block_for_request_to_pay(
+    BillBlock::create_legacy_block_for_request_to_pay(
         block.bill_id.clone(),
         block,
         &BillRequestToPayBlockData {

@@ -145,7 +145,7 @@ impl TryFrom<NotificationRow> for Notification {
                 })
             })
             .transpose()?;
-        Ok(Self {
+        let mut notification = Self {
             id: row.id,
             node_id: row.node_id.map(Text::into_inner),
             notification_type: notification_type_from_db(&row.notification_type)?,
@@ -156,7 +156,14 @@ impl TryFrom<NotificationRow> for Notification {
             level: notification_level_from_db(&row.level)?,
             payload,
             event_id: row.event_id,
-        })
+        };
+        if let Err(e) = notification.normalize_bill_payload() {
+            log::warn!(
+                "Could not normalize bill notification {}: {e}",
+                notification.id,
+            );
+        }
+        Ok(notification)
     }
 }
 
