@@ -27,20 +27,6 @@ pub fn legacy_sat_amount(sum: &SumV1) -> Result<Amount, ProtocolValidationError>
     })
 }
 
-/// Projects a legacy nominal amount into the shared monetary representation without changing its denomination or interpreting the historical reference exchange rate
-pub fn legacy_nominal_amount(sum: &SumV1) -> Result<Amount, ProtocolValidationError> {
-    let currency = sum.currency();
-    let unit = CurrencyUnit::new(&currency.code().to_ascii_lowercase())
-        .map_err(|_| ProtocolValidationError::InvalidCurrency)?;
-    if unit.decimals() != Some(u32::from(currency.decimals())) {
-        return Err(ProtocolValidationError::InvalidCurrency);
-    }
-    Ok(Amount {
-        amount: sum.amount(),
-        unit,
-    })
-}
-
 /// Creates the legacy monetary representation for newly authored SAT payloads while legacy (v1) issuing is enabled
 pub fn legacy_sat_sum_for_write(amount: &Amount) -> Result<SumV1, ProtocolValidationError> {
     validate_bill_amount(amount)?;
@@ -353,52 +339,6 @@ mod tests {
         assert_eq!(
             validate_settlement_amount(&rated, &settlement),
             Err(ProtocolValidationError::InvalidSum),
-        );
-    }
-
-    #[test]
-    fn legacy_nominal_amount_preserves_currency_and_minor_units() {
-        for (currency, unit) in [
-            (CurrencyV1::sat(), DEFAULT_CURRENCY_UNIT),
-            (
-                CurrencyV1::new("USD", 2).unwrap(),
-                CurrencyUnit::new("usd").unwrap(),
-            ),
-        ] {
-            let legacy =
-                SumV1::new(1500, currency, "1021.00".parse::<ExchangeRateV1>().unwrap()).unwrap();
-            let original_bytes = borsh::to_vec(&legacy).unwrap();
-            assert_eq!(
-                legacy_nominal_amount(&legacy).unwrap(),
-                Amount { amount: 1500, unit },
-            );
-            assert_eq!(borsh::to_vec(&legacy).unwrap(), original_bytes,);
-        }
-    }
-
-    #[test]
-    fn legacy_nominal_amount_rejects_incompatible_scale() {
-        let legacy = SumV1::new(
-            1500,
-            CurrencyV1::new("SAT", 2).unwrap(),
-            ExchangeRateV1::sat(),
-        )
-        .unwrap();
-        assert_eq!(
-            legacy_nominal_amount(&legacy),
-            Err(ProtocolValidationError::InvalidCurrency),
-        );
-    }
-
-    #[test]
-    fn legacy_nominal_amount_preserves_zero() {
-        let legacy = SumV1::new_sat_zero_allowed(0);
-        assert_eq!(
-            legacy_nominal_amount(&legacy).unwrap(),
-            Amount {
-                amount: 0,
-                unit: DEFAULT_CURRENCY_UNIT,
-            },
         );
     }
 

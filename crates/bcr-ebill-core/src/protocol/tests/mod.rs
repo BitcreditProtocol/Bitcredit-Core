@@ -19,13 +19,28 @@ pub mod tests {
     use crate::protocol::blockchain::identity::IdentityCreateBlockData;
     use crate::protocol::blockchain::identity::IdentityType;
     use crate::protocol::crypto::BcrKeys;
+    use crate::protocol::money::sat_identity_rate;
     use crate::protocol::{OptionalPostalAddress, PostalAddress};
     use bcr_common::core::amount::Amount;
+    use bcr_common::core::amount::RatedAmount;
     use bcr_common::core::{BillId, NodeId};
     use bcr_common::ecash::DEFAULT_CURRENCY_UNIT;
     use borsh::BorshDeserialize;
     use serde::{Deserialize, Serialize};
     use std::str::FromStr;
+
+    pub fn sat_amount_test(amount: u64) -> Amount {
+        Amount {
+            amount,
+            unit: DEFAULT_CURRENCY_UNIT,
+        }
+    }
+
+    pub fn rated_sat_amount_test(amount: u64) -> RatedAmount {
+        sat_amount_test(amount)
+            .to_rate(sat_identity_rate())
+            .unwrap()
+    }
 
     pub fn valid_address() -> PostalAddress {
         PostalAddress {

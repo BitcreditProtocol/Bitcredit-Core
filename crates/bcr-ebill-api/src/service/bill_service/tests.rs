@@ -16,8 +16,9 @@ use crate::{
         bill_id_test, bill_id_test_other, bill_id_test_other2,
         bill_identified_participant_only_node_id, bill_participant_only_node_id, empty_address,
         empty_bill_identified_participant, empty_identity, node_id_test, node_id_test_another,
-        node_id_test_other, private_key_test, private_key_test_another, signed_identity_proof_test,
-        signed_other_identity_proof_test, test_ts, valid_payment_address_testnet,
+        node_id_test_other, private_key_test, private_key_test_another, rated_sat_amount_test,
+        sat_amount_test, signed_identity_proof_test, signed_other_identity_proof_test, test_ts,
+        valid_payment_address_testnet,
     },
     util::get_uuid_v4,
 };
@@ -36,8 +37,8 @@ use bcr_ebill_core::{
         },
     },
     protocol::{
-        Address, BlockId, City, Country, Currency, Date, DateTimeUtc, File, Name,
-        ProtocolValidationError, Sha256Hash, Sum,
+        Address, BlockId, City, Country, Date, DateTimeUtc, File, Name, ProtocolValidationError,
+        Sha256Hash, Sum,
         blockchain::{
             Block, Blockchain,
             bill::{
@@ -2845,7 +2846,7 @@ async fn request_pay_baseline() {
         .execute_bill_action(
             &bill_id_test(),
             BillAction::RequestToPay(
-                Currency::sat(),
+                sat_identity_rate(),
                 safe_deadline_ts(PAYMENT_DEADLINE_SECONDS),
                 None,
             ),
@@ -2883,7 +2884,7 @@ async fn request_pay_anon_baseline() {
         .execute_bill_action(
             &bill_id_test(),
             BillAction::RequestToPay(
-                Currency::sat(),
+                sat_identity_rate(),
                 safe_deadline_ts(PAYMENT_DEADLINE_SECONDS),
                 None,
             ),
@@ -2915,7 +2916,7 @@ async fn request_pay_fails_if_payee_not_caller() {
         .execute_bill_action(
             &bill_id_test(),
             BillAction::RequestToPay(
-                Currency::sat(),
+                sat_identity_rate(),
                 safe_deadline_ts(PAYMENT_DEADLINE_SECONDS),
                 None,
             ),
@@ -3053,7 +3054,7 @@ async fn mint_bitcredit_bill_baseline() {
                     BcrKeys::new().pub_key(),
                     bitcoin::Network::Testnet,
                 ))),
-                Sum::new_sat(5000).expect("sat works"),
+                sat_amount_test(5000),
             ),
             &BillParticipant::Ident(BillIdentParticipant::new(identity.identity.clone()).unwrap()),
             &identity.key_pair,
@@ -3100,7 +3101,7 @@ async fn mint_bitcredit_bill_anon_baseline() {
                         bitcoin::Network::Testnet,
                     )),
                 )),
-                Sum::new_sat(5000).expect("sat works"),
+                sat_amount_test(5000),
             ),
             &BillParticipant::Ident(BillIdentParticipant::new(identity.identity.clone()).unwrap()),
             &identity.key_pair,
@@ -3133,7 +3134,7 @@ async fn mint_bitcredit_bill_fails_if_not_accepted() {
                     BcrKeys::new().pub_key(),
                     bitcoin::Network::Testnet,
                 ))),
-                Sum::new_sat(5000).expect("sat works"),
+                sat_amount_test(5000),
             ),
             &BillParticipant::Ident(BillIdentParticipant::new(identity.identity.clone()).unwrap()),
             &identity.key_pair,
@@ -3162,7 +3163,7 @@ async fn mint_bitcredit_bill_fails_if_payee_not_caller() {
             &bill_id_test(),
             BillAction::Mint(
                 BillParticipant::Ident(empty_bill_identified_participant()),
-                Sum::new_sat(5000).expect("sat works"),
+                sat_amount_test(5000),
             ),
             &BillParticipant::Ident(BillIdentParticipant::new(identity.identity.clone()).unwrap()),
             &identity.key_pair,
@@ -3201,7 +3202,7 @@ async fn offer_to_sell_bitcredit_bill_baseline() {
                     BcrKeys::new().pub_key(),
                     bitcoin::Network::Testnet,
                 ))),
-                Sum::new_sat(15000).expect("sat works"),
+                rated_sat_amount_test(15000),
                 safe_deadline_ts(DAY_IN_SECS),
             ),
             &BillParticipant::Ident(BillIdentParticipant::new(identity.identity.clone()).unwrap()),
@@ -3245,7 +3246,7 @@ async fn offer_to_sell_bitcredit_bill_anon_baseline() {
                         bitcoin::Network::Testnet,
                     )),
                 )),
-                Sum::new_sat(15000).expect("sat works"),
+                rated_sat_amount_test(15000),
                 safe_deadline_ts(DAY_IN_SECS),
             ),
             &BillParticipant::Ident(BillIdentParticipant::new(identity.identity.clone()).unwrap()),
@@ -3280,7 +3281,7 @@ async fn offer_to_sell_bitcredit_bill_fails_if_payee_not_caller() {
                     BcrKeys::new().pub_key(),
                     bitcoin::Network::Testnet,
                 ))),
-                Sum::new_sat(15000).expect("sat works"),
+                rated_sat_amount_test(15000),
                 safe_deadline_ts(DAY_IN_SECS),
             ),
             &BillParticipant::Ident(BillIdentParticipant::new(identity.identity.clone()).unwrap()),
@@ -6253,6 +6254,7 @@ async fn request_recourse_accept_baseline() {
             BillAction::RequestRecourse(
                 recoursee,
                 RecourseReason::Accept,
+                sat_identity_rate(),
                 safe_deadline_ts(RECOURSE_DEADLINE_SECONDS),
             ),
             &BillParticipant::Ident(BillIdentParticipant::new(identity.identity.clone()).unwrap()),
@@ -6356,7 +6358,8 @@ async fn request_recourse_works_for_anon() {
             &bill_id_test(),
             BillAction::RequestRecourse(
                 recoursee,
-                RecourseReason::Pay(Sum::new_sat(15000).expect("sat works")),
+                RecourseReason::Pay(sat_amount_test(15000)),
+                sat_identity_rate(),
                 safe_deadline_ts(RECOURSE_DEADLINE_SECONDS),
             ),
             &BillParticipant::Anon(BillAnonParticipant::new(identity.identity.clone())),
@@ -6465,7 +6468,8 @@ async fn request_recourse_payment_baseline() {
             &bill_id_test(),
             BillAction::RequestRecourse(
                 recoursee,
-                RecourseReason::Pay(Sum::new_sat(15000).expect("sat works")),
+                RecourseReason::Pay(sat_amount_test(15000)),
+                sat_identity_rate(),
                 safe_deadline_ts(RECOURSE_DEADLINE_SECONDS),
             ),
             &BillParticipant::Ident(BillIdentParticipant::new(identity.identity.clone()).unwrap()),

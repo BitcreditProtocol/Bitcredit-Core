@@ -22,11 +22,11 @@ use bcr_ebill_api::service::transport_service::{InvalidIncomingBlock, ResyncMode
 use bcr_ebill_core::application::ServiceTraitBounds;
 use bcr_ebill_core::protocol::Validate;
 use bcr_ebill_core::protocol::blockchain::bill::BillOpCode;
-use bcr_ebill_core::protocol::blockchain::bill::block::{
-    BillIssueBlockData, BillOfferToSellBlockData, BillRequestRecourseBlockData,
-    BillRequestToPayBlockData,
-};
 use bcr_ebill_core::protocol::blockchain::bill::participant::BillParticipant;
+use bcr_ebill_core::protocol::blockchain::bill::payload_v2::{
+    BillIssueBlockDataV2, BillOfferToSellBlockDataV2, BillRequestRecourseBlockDataV2,
+    BillRequestToPayBlockDataV2,
+};
 use bcr_ebill_core::protocol::blockchain::bill::{BillBlock, BillBlockchain};
 use bcr_ebill_core::protocol::blockchain::bill::{
     BillValidateActionData, BillValidationActionMode,
@@ -412,7 +412,7 @@ impl BillChainEventProcessorApi for BillChainEventProcessor {
                 if let Err(e) = validate_remote_plaintext(&block, &keys) {
                     return classify_verified_application_result(Err(e));
                 }
-                let issue: BillIssueBlockData = match block.get_decrypted_block(&keys) {
+                let issue: BillIssueBlockDataV2 = match block.get_decrypted_block(&keys) {
                     Ok(issue) => issue,
                     Err(e) => {
                         return classify_verified_application_result(Err(
@@ -476,7 +476,7 @@ pub struct BillChainEventProcessor {
 #[derive(Debug, Clone)]
 struct PreparedBillChain {
     bill_id: BillId,
-    bill_first_version: BillIssueBlockData,
+    bill_first_version: BillIssueBlockDataV2,
     chain: BillBlockchain,
 }
 
@@ -624,7 +624,7 @@ impl BillChainEventProcessor {
         &self,
         bill_id: &BillId,
         chain: &BillBlockchain,
-        bill_first_version: &BillIssueBlockData,
+        bill_first_version: &BillIssueBlockDataV2,
         bill_keys: &BcrKeys,
         block: &BillBlock,
         is_paid: bool,
@@ -668,6 +668,11 @@ impl BillChainEventProcessor {
             .verify_and_get_signer(bill_keys)
             .map_err(map_block_signer_error)?;
 
+        // Validate the signed monetary payload against the amount of the original Issue
+        block
+            .validate_money_for_bill(&bill_first_version.amount, bill_keys)
+            .map_err(map_remote_block_data_error)?;
+
         // then, validate the bill action
         let bill_parties = chain_before
             .get_bill_parties(bill_keys, bill_first_version)
@@ -703,7 +708,7 @@ impl BillChainEventProcessor {
         // validate payment address for payment requests
         match block.op_code() {
             BillOpCode::RequestToPay => {
-                let data: BillRequestToPayBlockData = block
+                let data: BillRequestToPayBlockDataV2 = block
                     .get_decrypted_block(bill_keys)
                     .map_err(map_remote_block_data_error)?;
                 self.validate_payment_address_for_payment_request(
@@ -720,7 +725,7 @@ impl BillChainEventProcessor {
                 .await?;
             }
             BillOpCode::OfferToSell => {
-                let data: BillOfferToSellBlockData = block
+                let data: BillOfferToSellBlockDataV2 = block
                     .get_decrypted_block(bill_keys)
                     .map_err(map_remote_block_data_error)?;
                 self.validate_payment_address_for_payment_request(
@@ -737,7 +742,7 @@ impl BillChainEventProcessor {
                 .await?;
             }
             BillOpCode::RequestRecourse => {
-                let data: BillRequestRecourseBlockData = block
+                let data: BillRequestRecourseBlockDataV2 = block
                     .get_decrypted_block(bill_keys)
                     .map_err(map_remote_block_data_error)?;
                 self.validate_payment_address_for_payment_request(
@@ -958,7 +963,7 @@ impl BillChainEventProcessor {
         existing_chain: &BillBlockchain,
         remote_blocks: &[BillBlock],
         bill_keys: &BcrKeys,
-        bill_first_version: &BillIssueBlockData,
+        bill_first_version: &BillIssueBlockDataV2,
         is_paid: bool,
     ) -> Result<BillBlockchain> {
         let Some(remote_genesis) = remote_blocks.first() else {
@@ -1105,6 +1110,7 @@ mod tests {
     use bcr_common::core::NodeId;
     use bcr_ebill_core::protocol::blockchain::bill::block::{
         BillAnonParticipantBlockData, BillMintBlockData, BillPaymentBlockData,
+        BillRequestToPayBlockData,
     };
     use bcr_ebill_core::protocol::constants::PAYMENT_DEADLINE_SECONDS;
     use bcr_ebill_core::protocol::money::legacy_sat_sum_for_write;

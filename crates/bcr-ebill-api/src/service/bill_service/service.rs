@@ -28,10 +28,12 @@ use bcr_ebill_core::protocol::Sha256Hash;
 use bcr_ebill_core::protocol::Timestamp;
 use bcr_ebill_core::protocol::blockchain::Block;
 use bcr_ebill_core::protocol::blockchain::bill::block::{
-    BillIdentParticipantBlockData, BillOfferToSellBlockData, BillParticipantBlockData,
-    BillRequestRecourseBlockData, BillRequestToPayBlockData, ContactType,
+    BillIdentParticipantBlockData, BillParticipantBlockData, ContactType,
 };
 use bcr_ebill_core::protocol::blockchain::bill::chain::BillBlockPlaintextWrapper;
+use bcr_ebill_core::protocol::blockchain::bill::payload_v2::{
+    BillOfferToSellBlockDataV2, BillRequestRecourseBlockDataV2, BillRequestToPayBlockDataV2,
+};
 use bcr_ebill_core::protocol::blockchain::bill::{
     BillBlockchain, BillHistory, BillIssueData, BillOpCode, BillValidateActionData,
     BillValidationActionMode, BitcreditBill, create_bill_to_share_with_external_party,
@@ -45,6 +47,7 @@ use bcr_ebill_core::protocol::money::as_sat;
 use bcr_ebill_core::protocol::money::{
     Amount, CurrencyUnit, checked_add_amounts, validate_bill_currency,
 };
+use bcr_ebill_core::protocol::money::{legacy_sat_amount, validate_bill_amount};
 use bcr_ebill_core::protocol::{BitcoinAddress, Email};
 use bcr_ebill_core::protocol::{BlockId, PublicKey};
 use bcr_ebill_core::{
@@ -285,7 +288,7 @@ impl BillService {
                     .0 =>
             {
                 if let Ok(recourse_block) =
-                    latest_block.get_decrypted_block::<BillRequestRecourseBlockData>(&bill_keys)
+                    latest_block.get_decrypted_block::<BillRequestRecourseBlockDataV2>(&bill_keys)
                 {
                     recoursee = Some(recourse_block.recoursee.node_id());
                 }
@@ -347,9 +350,8 @@ impl BillService {
                         bill_id,
                         Some(
                             chain
-                                .get_first_version_bill(&bill_keys)
-                                .map_err(|e| Error::Protocol(e.into()))?
-                                .sum,
+                                .get_legacy_issue_sum(&bill_keys)
+                                .map_err(|e| Error::Protocol(e.into()))?,
                         ),
                         action.to_owned(),
                         recipients,
@@ -792,9 +794,8 @@ impl BillService {
 
         if let Some(event_type) = event_type {
             let legacy_issue_sum = chain
-                .get_first_version_bill(bill_keys)
-                .map_err(|e| Error::Protocol(e.into()))?
-                .sum;
+                .get_legacy_issue_sum(bill_keys)
+                .map_err(|e| Error::Protocol(e.into()))?;
             self.transport_service
                 .notification_transport()
                 .create_local_bill_notification(
@@ -1099,7 +1100,7 @@ impl BillServiceApi for BillService {
         for block in chain.blocks().iter() {
             match block.op_code() {
                 BillOpCode::RequestToPay => {
-                    let block_data: BillRequestToPayBlockData = block
+                    let block_data: BillRequestToPayBlockDataV2 = block
                         .get_decrypted_block(&bill_keys)
                         .map_err(|e| Error::Protocol(e.into()))?;
                     // we are requester
@@ -1116,7 +1117,7 @@ impl BillServiceApi for BillService {
                     }
                 }
                 BillOpCode::OfferToSell => {
-                    let block_data: BillOfferToSellBlockData = block
+                    let block_data: BillOfferToSellBlockDataV2 = block
                         .get_decrypted_block(&bill_keys)
                         .map_err(|e| Error::Protocol(e.into()))?;
                     // we are requester
@@ -1133,7 +1134,7 @@ impl BillServiceApi for BillService {
                     }
                 }
                 BillOpCode::RequestRecourse => {
-                    let block_data: BillRequestRecourseBlockData = block
+                    let block_data: BillRequestRecourseBlockDataV2 = block
                         .get_decrypted_block(&bill_keys)
                         .map_err(|e| Error::Protocol(e.into()))?;
                     // we are requester
@@ -1706,11 +1707,6 @@ impl BillServiceApi for BillService {
         as_sat(&bill.amount)?;
         let is_paid = self.store.is_paid(bill_id).await?;
 
-        let legacy_issue_sum = blockchain
-            .get_first_version_bill(&bill_keys)
-            .map_err(|e| Error::Protocol(e.into()))?
-            .sum;
-
         let mint_anon_participant = self.get_participant_for_mint(mint_node_id, &identity).await;
         // validate using mint bill action - no point doing a mint request, if it can't be minted
         BillValidateActionData {
@@ -1725,7 +1721,7 @@ impl BillServiceApi for BillService {
             is_paid,
             mode: BillValidationActionMode::Deep(BillAction::Mint(
                 mint_anon_participant.clone(),
-                legacy_issue_sum.clone(),
+                bill.amount,
             )),
         }
         .validate()?;
@@ -1937,6 +1933,8 @@ impl BillServiceApi for BillService {
                 if offer.expiration_timestamp < timestamp {
                     return Err(Error::Validation(ValidationError::AcceptMintOfferExpired));
                 }
+                let discounted_amount = legacy_sat_amount(&offer.discounted_sum)?;
+                validate_bill_amount(&discounted_amount)?;
                 // accept the offer
                 self.mint_client
                     .resolve_quote_for_mint(
@@ -1952,7 +1950,7 @@ impl BillServiceApi for BillService {
                     .await;
                 self.execute_bill_action(
                     &req.bill_id,
-                    BillAction::Mint(mint_anon_participant, offer.discounted_sum),
+                    BillAction::Mint(mint_anon_participant, discounted_amount),
                     signer_public_data,
                     signer_keys,
                     timestamp,

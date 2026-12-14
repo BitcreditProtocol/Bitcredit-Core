@@ -18,24 +18,21 @@ pub use chain::BillBlockchain;
 
 use crate::protocol::City;
 use crate::protocol::Country;
-use crate::protocol::Currency;
 use crate::protocol::Date;
 use crate::protocol::File;
 use crate::protocol::PostalAddress;
 use crate::protocol::ProtocolValidationError;
 use crate::protocol::blockchain::Block;
-use crate::protocol::blockchain::bill::block::BillPaymentBlockData;
 use crate::protocol::blockchain::bill::participant::BillIdentParticipant;
 use crate::protocol::blockchain::bill::participant::BillParticipant;
 use crate::protocol::blockchain::bill::participant::PastEndorsee;
 use crate::protocol::blockchain::bill::participant::SignedBy;
-use crate::protocol::money::{Amount, RatedAmount, as_sat, sat_identity_rate};
+use crate::protocol::money::{Amount, ExchangeRate, RatedAmount, as_sat, sat_identity_rate};
 use crate::protocol::{
-    BitcoinAddress, BlockId, PublicKey, SchnorrSignature, SecretKey, Sha256Hash, Sum, Timestamp,
+    BitcoinAddress, BlockId, PublicKey, SchnorrSignature, SecretKey, Sha256Hash, Timestamp,
     blockchain::{Result, bill::block::BillParticipantBlockData},
     crypto::{self, BcrKeys},
 };
-use bcr_common::ecash::DEFAULT_CURRENCY_UNIT;
 use block::{BillIdentParticipantBlockData, BillRecourseReasonBlockData};
 use payload_v2::BillPaymentBlockDataV2;
 use uuid::Uuid;
@@ -70,37 +67,33 @@ pub enum BillOpCode {
     Recourse,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum OfferToSellWaitingForPayment {
     Yes(Box<SellPaymentInfo>),
     No,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum RecourseWaitingForPayment {
     Yes(Box<RecoursePaymentInfo>),
     No,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SellPaymentInfo {
-    pub buyer: BillParticipant,  // buyer can be anone
-    pub seller: BillParticipant, // seller can be anone
-    pub sum: Sum,
-    pub payment_address: BitcoinAddress,
+    pub buyer: BillParticipant,  // buyer can be anon
+    pub seller: BillParticipant, // seller can be anon
+    pub instruction: BillPaymentInstruction,
     pub block_id: BlockId,
-    pub buying_deadline_timestamp: Timestamp,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RecoursePaymentInfo {
     pub recourser: BillParticipantBlockData, // recourser can be anon
     pub recoursee: BillIdentParticipantBlockData, // recoursee has to be identified
-    pub sum: Sum,
-    pub payment_address: BitcoinAddress,
+    pub instruction: BillPaymentInstruction,
     pub reason: BillRecourseReasonBlockData,
     pub block_id: BlockId,
-    pub recourse_deadline_timestamp: Timestamp,
 }
 
 /// The BTC payment instruction for a specific payment request block
@@ -115,24 +108,26 @@ pub struct BillPaymentInstruction {
 }
 
 impl BillPaymentInstruction {
-    fn from_legacy(payment_data: BillPaymentBlockData, settlement_sats: u64) -> Result<Self> {
-        let settlement_amount = Amount {
-            amount: settlement_sats,
-            unit: DEFAULT_CURRENCY_UNIT,
-        };
-        let rated_amount = settlement_amount
+    /// Preserves the effective settlement obligation of a legacy V1 RequestToPay
+    fn from_legacy_request_to_pay(
+        payment_data: BillPaymentBlockDataV2,
+        face_amount: Amount,
+    ) -> Result<Self> {
+        as_sat(&face_amount)?;
+        let rated_amount = face_amount
             .to_rate(sat_identity_rate())
             .map_err(ProtocolValidationError::from)?;
         Ok(Self {
             rated_amount,
-            settlement_amount,
+            settlement_amount: face_amount,
             payment_address: payment_data.payment_address,
             payment_deadline: payment_data.payment_deadline,
         })
     }
 
-    fn from_v2(payment_data: BillPaymentBlockDataV2) -> Result<Self> {
-        // BTC payment instructions settle in SAT
+    /// Projects normalized payment data into an BTC payment instruction
+    /// For an upcast V1 RequestToPay, the chain-level reader must separately preserve the historical Issue-based settlement amount
+    fn from_payment_data(payment_data: BillPaymentBlockDataV2) -> Result<Self> {
         as_sat(&payment_data.settlement_amount)?;
         Ok(Self {
             rated_amount: payment_data.amount,
@@ -218,25 +213,30 @@ pub fn create_bill_to_share_with_external_party(
 }
 
 /// Concrete incoming bill Actions with their data
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum BillAction {
     // deadline_ts
     RequestAcceptance(Timestamp),
     Accept,
-    // currency, deadline_ts, custom payment address for mint request to pay
-    RequestToPay(Currency, Timestamp, Option<BitcoinAddress>),
-    // buyer, sum, deadline_ts
-    OfferToSell(BillParticipant, Sum, Timestamp),
+    // payment-time rate, deadline, optional custom Mint address
+    RequestToPay(ExchangeRate, Timestamp, Option<BitcoinAddress>),
+    // buyer, rated sale price, deadline
+    OfferToSell(BillParticipant, RatedAmount, Timestamp),
     // buyer
     Sell(BillParticipant),
     // endorsee
     Endorse(BillParticipant),
-    // recoursee, recourse reason, deadline_ts
-    RequestRecourse(BillIdentParticipant, RecourseReason, Timestamp),
+    // recoursee, reason, payment-time rate, deadline
+    RequestRecourse(
+        BillIdentParticipant,
+        RecourseReason,
+        ExchangeRate,
+        Timestamp,
+    ),
     // recoursee
     Recourse(BillIdentParticipant),
-    // mint, sum, currency
-    Mint(BillParticipant, Sum),
+    // mint, amount
+    Mint(BillParticipant, Amount),
     RejectAcceptance,
     RejectPayment,
     RejectBuying,
@@ -252,7 +252,7 @@ impl BillAction {
             BillAction::OfferToSell(_, _, _) => BillOpCode::OfferToSell,
             BillAction::Sell(_) => BillOpCode::Sell,
             BillAction::Endorse(_) => BillOpCode::Endorse,
-            BillAction::RequestRecourse(_, _, _) => BillOpCode::RequestRecourse,
+            BillAction::RequestRecourse(_, _, _, _) => BillOpCode::RequestRecourse,
             BillAction::Recourse(_) => BillOpCode::Recourse,
             BillAction::Mint(_, _) => BillOpCode::Mint,
             BillAction::RejectAcceptance => BillOpCode::RejectToAccept,
@@ -266,7 +266,7 @@ impl BillAction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecourseReason {
     Accept,
-    Pay(Sum), // sum
+    Pay(Amount), // amount
 }
 
 #[derive(Debug, Clone)]
@@ -366,18 +366,33 @@ impl BillHistoryBlock {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BillHistoryBlockPaymentData {
-    pub sum: Sum,
+    /// Nominal amount from the signed request
+    /// V1 requests use SAT identity rate
+    pub rated_amount: RatedAmount,
+    /// Settlement amount explicitly recorded in V2
+    /// Legacy V1 blocks have no such field
+    pub recorded_settlement_amount: Option<Amount>,
     pub payment_address: BitcoinAddress,
 }
 
-impl From<BillPaymentBlockData> for BillHistoryBlockPaymentData {
-    fn from(value: BillPaymentBlockData) -> Self {
-        Self {
-            sum: value.sum,
-            payment_address: value.payment_address,
-        }
+impl BillHistoryBlockPaymentData {
+    fn from_payment_data(value: &BillPaymentBlockDataV2, payload_version: u16) -> Result<Self> {
+        let recorded_settlement_amount = match payload_version {
+            1 => None,
+            2 => Some(value.settlement_amount),
+            version => {
+                return Err(
+                    crate::protocol::blockchain::Error::UnsupportedBlockPayloadVersion { version },
+                );
+            }
+        };
+        Ok(Self {
+            rated_amount: value.amount,
+            recorded_settlement_amount,
+            payment_address: value.payment_address.clone(),
+        })
     }
 }
 
@@ -410,6 +425,7 @@ pub mod tests {
             BillBlock, BillBlockchain, BillOpCode,
             block::{BillAcceptBlockData, BillIssueBlockData},
             chain::BillBlockPlaintextWrapper,
+            payload_v2::BillIssueBlockDataV2,
         },
         tests::tests::{signed_identity_proof_test, test_ts},
     };
@@ -551,5 +567,14 @@ pub mod tests {
         let plaintext_accept: BillAcceptBlockData =
             borsh::from_slice(&accept.plaintext_data_bytes).unwrap();
         assert_eq!(plaintext_accept.accepter.node_id, node_id_test());
+        let current_issue = issue.get_bill_data().unwrap();
+        assert_eq!(
+            current_issue,
+            BillIssueBlockDataV2::try_from(plaintext_issue.clone(),).unwrap(),
+        );
+        assert_eq!(
+            current_issue.amount,
+            chain.get_first_version_bill(&bill_keys).unwrap().amount,
+        );
     }
 }

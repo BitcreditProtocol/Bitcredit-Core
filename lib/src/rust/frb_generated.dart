@@ -4984,8 +4984,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (arr.length != 3)
       throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return BillHistoryBlockPaymentDataFfi(
-      currency: dco_decode_String(arr[0]),
-      sum: dco_decode_String(arr[1]),
+      ratedAmount: dco_decode_rated_amount_ffi(arr[0]),
+      recordedSettlementAmount: dco_decode_opt_box_autoadd_amount_ffi(arr[1]),
       paymentAddress: dco_decode_String(arr[2]),
     );
   }
@@ -5421,6 +5421,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   dco_decode_box_autoadd_accept_company_invite_payload(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_accept_company_invite_payload(raw);
+  }
+
+  @protected
+  AmountFfi dco_decode_box_autoadd_amount_ffi(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_amount_ffi(raw);
   }
 
   @protected
@@ -7256,14 +7262,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   dco_decode_offer_to_sell_bitcredit_bill_payload(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return OfferToSellBitcreditBillPayload(
       buyer: dco_decode_String(arr[0]),
       billId: dco_decode_String(arr[1]),
-      sum: dco_decode_String(arr[2]),
-      currency: dco_decode_String(arr[3]),
-      buyingDeadline: dco_decode_String(arr[4]),
+      ratedAmount: dco_decode_rated_amount_ffi(arr[2]),
+      buyingDeadline: dco_decode_String(arr[3]),
     );
   }
 
@@ -7271,6 +7276,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   String? dco_decode_opt_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_String(raw);
+  }
+
+  @protected
+  AmountFfi? dco_decode_opt_box_autoadd_amount_ffi(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_amount_ffi(raw);
   }
 
   @protected
@@ -7799,12 +7810,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   dco_decode_request_recourse_for_acceptance_payload(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return RequestRecourseForAcceptancePayload(
       billId: dco_decode_String(arr[0]),
       recoursee: dco_decode_String(arr[1]),
-      recourseDeadline: dco_decode_String(arr[2]),
+      exchangeRate: dco_decode_exchange_rate_ffi(arr[2]),
+      recourseDeadline: dco_decode_String(arr[3]),
     );
   }
 
@@ -7818,8 +7830,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return RequestRecourseForPaymentPayload(
       billId: dco_decode_String(arr[0]),
       recoursee: dco_decode_String(arr[1]),
-      currency: dco_decode_String(arr[2]),
-      sum: dco_decode_String(arr[3]),
+      amount: dco_decode_amount_ffi(arr[2]),
+      exchangeRate: dco_decode_exchange_rate_ffi(arr[3]),
       recourseDeadline: dco_decode_String(arr[4]),
     );
   }
@@ -7859,7 +7871,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return RequestToPayAsMintBitcreditBillPayload(
       billId: dco_decode_String(arr[0]),
-      currency: dco_decode_String(arr[1]),
+      exchangeRate: dco_decode_exchange_rate_ffi(arr[1]),
       paymentDeadline: dco_decode_String(arr[2]),
       paymentAddress: dco_decode_String(arr[3]),
     );
@@ -7874,7 +7886,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return RequestToPayBitcreditBillPayload(
       billId: dco_decode_String(arr[0]),
-      currency: dco_decode_String(arr[1]),
+      exchangeRate: dco_decode_exchange_rate_ffi(arr[1]),
       paymentDeadline: dco_decode_String(arr[2]),
     );
   }
@@ -8481,12 +8493,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_currency = sse_decode_String(deserializer);
-    var var_sum = sse_decode_String(deserializer);
+    var var_ratedAmount = sse_decode_rated_amount_ffi(deserializer);
+    var var_recordedSettlementAmount = sse_decode_opt_box_autoadd_amount_ffi(
+      deserializer,
+    );
     var var_paymentAddress = sse_decode_String(deserializer);
     return BillHistoryBlockPaymentDataFfi(
-      currency: var_currency,
-      sum: var_sum,
+      ratedAmount: var_ratedAmount,
+      recordedSettlementAmount: var_recordedSettlementAmount,
       paymentAddress: var_paymentAddress,
     );
   }
@@ -9018,6 +9032,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_accept_company_invite_payload(deserializer));
+  }
+
+  @protected
+  AmountFfi sse_decode_box_autoadd_amount_ffi(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_amount_ffi(deserializer));
   }
 
   @protected
@@ -11266,14 +11286,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_buyer = sse_decode_String(deserializer);
     var var_billId = sse_decode_String(deserializer);
-    var var_sum = sse_decode_String(deserializer);
-    var var_currency = sse_decode_String(deserializer);
+    var var_ratedAmount = sse_decode_rated_amount_ffi(deserializer);
     var var_buyingDeadline = sse_decode_String(deserializer);
     return OfferToSellBitcreditBillPayload(
       buyer: var_buyer,
       billId: var_billId,
-      sum: var_sum,
-      currency: var_currency,
+      ratedAmount: var_ratedAmount,
       buyingDeadline: var_buyingDeadline,
     );
   }
@@ -11284,6 +11302,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  AmountFfi? sse_decode_opt_box_autoadd_amount_ffi(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_amount_ffi(deserializer));
     } else {
       return null;
     }
@@ -11988,10 +12019,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_billId = sse_decode_String(deserializer);
     var var_recoursee = sse_decode_String(deserializer);
+    var var_exchangeRate = sse_decode_exchange_rate_ffi(deserializer);
     var var_recourseDeadline = sse_decode_String(deserializer);
     return RequestRecourseForAcceptancePayload(
       billId: var_billId,
       recoursee: var_recoursee,
+      exchangeRate: var_exchangeRate,
       recourseDeadline: var_recourseDeadline,
     );
   }
@@ -12004,14 +12037,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_billId = sse_decode_String(deserializer);
     var var_recoursee = sse_decode_String(deserializer);
-    var var_currency = sse_decode_String(deserializer);
-    var var_sum = sse_decode_String(deserializer);
+    var var_amount = sse_decode_amount_ffi(deserializer);
+    var var_exchangeRate = sse_decode_exchange_rate_ffi(deserializer);
     var var_recourseDeadline = sse_decode_String(deserializer);
     return RequestRecourseForPaymentPayload(
       billId: var_billId,
       recoursee: var_recoursee,
-      currency: var_currency,
-      sum: var_sum,
+      amount: var_amount,
+      exchangeRate: var_exchangeRate,
       recourseDeadline: var_recourseDeadline,
     );
   }
@@ -12051,12 +12084,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_billId = sse_decode_String(deserializer);
-    var var_currency = sse_decode_String(deserializer);
+    var var_exchangeRate = sse_decode_exchange_rate_ffi(deserializer);
     var var_paymentDeadline = sse_decode_String(deserializer);
     var var_paymentAddress = sse_decode_String(deserializer);
     return RequestToPayAsMintBitcreditBillPayload(
       billId: var_billId,
-      currency: var_currency,
+      exchangeRate: var_exchangeRate,
       paymentDeadline: var_paymentDeadline,
       paymentAddress: var_paymentAddress,
     );
@@ -12069,11 +12102,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_billId = sse_decode_String(deserializer);
-    var var_currency = sse_decode_String(deserializer);
+    var var_exchangeRate = sse_decode_exchange_rate_ffi(deserializer);
     var var_paymentDeadline = sse_decode_String(deserializer);
     return RequestToPayBitcreditBillPayload(
       billId: var_billId,
-      currency: var_currency,
+      exchangeRate: var_exchangeRate,
       paymentDeadline: var_paymentDeadline,
     );
   }
@@ -12619,8 +12652,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.currency, serializer);
-    sse_encode_String(self.sum, serializer);
+    sse_encode_rated_amount_ffi(self.ratedAmount, serializer);
+    sse_encode_opt_box_autoadd_amount_ffi(
+      self.recordedSettlementAmount,
+      serializer,
+    );
     sse_encode_String(self.paymentAddress, serializer);
   }
 
@@ -13026,6 +13062,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_accept_company_invite_payload(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_amount_ffi(
+    AmountFfi self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_amount_ffi(self, serializer);
   }
 
   @protected
@@ -15036,8 +15081,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.buyer, serializer);
     sse_encode_String(self.billId, serializer);
-    sse_encode_String(self.sum, serializer);
-    sse_encode_String(self.currency, serializer);
+    sse_encode_rated_amount_ffi(self.ratedAmount, serializer);
     sse_encode_String(self.buyingDeadline, serializer);
   }
 
@@ -15048,6 +15092,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_String(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_amount_ffi(
+    AmountFfi? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_amount_ffi(self, serializer);
     }
   }
 
@@ -15666,6 +15723,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.billId, serializer);
     sse_encode_String(self.recoursee, serializer);
+    sse_encode_exchange_rate_ffi(self.exchangeRate, serializer);
     sse_encode_String(self.recourseDeadline, serializer);
   }
 
@@ -15677,8 +15735,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.billId, serializer);
     sse_encode_String(self.recoursee, serializer);
-    sse_encode_String(self.currency, serializer);
-    sse_encode_String(self.sum, serializer);
+    sse_encode_amount_ffi(self.amount, serializer);
+    sse_encode_exchange_rate_ffi(self.exchangeRate, serializer);
     sse_encode_String(self.recourseDeadline, serializer);
   }
 
@@ -15709,7 +15767,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.billId, serializer);
-    sse_encode_String(self.currency, serializer);
+    sse_encode_exchange_rate_ffi(self.exchangeRate, serializer);
     sse_encode_String(self.paymentDeadline, serializer);
     sse_encode_String(self.paymentAddress, serializer);
   }
@@ -15721,7 +15779,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.billId, serializer);
-    sse_encode_String(self.currency, serializer);
+    sse_encode_exchange_rate_ffi(self.exchangeRate, serializer);
     sse_encode_String(self.paymentDeadline, serializer);
   }
 

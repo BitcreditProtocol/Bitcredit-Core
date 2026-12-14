@@ -1,3 +1,4 @@
+use bcr_common::rust_decimal::Decimal;
 use bcr_ebill_core::protocol::ProtocolValidationError;
 use bcr_ebill_core::protocol::money::{
     Amount, CurrencyUnit, ExchangeRate, RatedAmount, validate_bill_currency,
@@ -41,6 +42,23 @@ impl From<ExchangeRate> for ExchangeRateFfi {
     }
 }
 
+impl TryFrom<ExchangeRateFfi> for ExchangeRate {
+    type Error = ProtocolValidationError;
+
+    fn try_from(value: ExchangeRateFfi) -> Result<Self, Self::Error> {
+        let rate = Decimal::from_str_exact(&value.rate)
+            .map_err(|_| ProtocolValidationError::InvalidSum)?;
+        if rate <= Decimal::ZERO {
+            return Err(ProtocolValidationError::InvalidSum);
+        }
+        Ok(Self {
+            rate,
+            base: parse_bill_currency(&value.base)?,
+            quote: parse_bill_currency(&value.quote)?,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RatedAmountFfi {
     pub amount: AmountFfi,
@@ -53,6 +71,16 @@ impl From<RatedAmount> for RatedAmountFfi {
             amount: value.amount().into(),
             rate: value.rate().into(),
         }
+    }
+}
+
+impl TryFrom<RatedAmountFfi> for RatedAmount {
+    type Error = ProtocolValidationError;
+
+    fn try_from(value: RatedAmountFfi) -> Result<Self, Self::Error> {
+        let amount: Amount = value.amount.try_into()?;
+        let rate: ExchangeRate = value.rate.try_into()?;
+        Ok(amount.to_rate(rate)?)
     }
 }
 

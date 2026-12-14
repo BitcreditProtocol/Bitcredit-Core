@@ -1,6 +1,8 @@
 use super::{BillAction, Result, error::Error, service::BillService};
 use crate::util::validate_node_id_network;
 use bcr_common::core::{BillId, NodeId};
+use bcr_ebill_core::protocol::blockchain::bill::validation::validate_legacy_action_money;
+use bcr_ebill_core::protocol::money::legacy_sat_sum_for_write;
 use bcr_ebill_core::{
     application::identity::IdentityWithAll,
     protocol::{
@@ -62,6 +64,7 @@ impl BillService {
         identity: &IdentityWithAll,
         timestamp: Timestamp,
     ) -> Result<BillBlock> {
+        validate_legacy_action_money(bill_action, &bill.amount)?;
         let bill_id = bill.id.clone();
         let signing_keys = self.get_bill_signing_keys(signer_public_data, signer_keys, identity)?;
         let previous_block = blockchain.get_latest_block();
@@ -156,7 +159,7 @@ impl BillService {
             }
             // can req to pay as anon
             BillAction::RequestToPay(
-                _currency,
+                _rate,
                 payment_deadline_timestamp,
                 optional_mint_payment_address,
             ) => {
@@ -207,9 +210,8 @@ impl BillService {
                     )?
                 };
                 let legacy_issue_sum = blockchain
-                    .get_first_version_bill(bill_keys)
-                    .map_err(|e| Error::Protocol(e.into()))?
-                    .sum;
+                    .get_legacy_issue_sum(bill_keys)
+                    .map_err(|e| Error::Protocol(e.into()))?;
                 // calculate payment address with unique tweak
                 let block_data = BillRequestToPayBlockData {
                     requester: if holder_is_anon {
@@ -255,18 +257,21 @@ impl BillService {
             BillAction::RequestRecourse(
                 recoursee,
                 recourse_reason,
+                _rate,
                 recourse_deadline_timestamp,
             ) => {
                 validate_node_id_network(&recoursee.node_id, self.config.bitcoin_network())?;
                 let (sum, reason) = match recourse_reason {
                     RecourseReason::Accept => {
                         let legacy_issue_sum = blockchain
-                            .get_first_version_bill(bill_keys)
-                            .map_err(|e| Error::Protocol(e.into()))?
-                            .sum;
+                            .get_legacy_issue_sum(bill_keys)
+                            .map_err(|e| Error::Protocol(e.into()))?;
                         (legacy_issue_sum, BillRecourseReasonBlockData::Accept)
                     }
-                    RecourseReason::Pay(sum) => (sum.clone(), BillRecourseReasonBlockData::Pay),
+                    RecourseReason::Pay(amount) => (
+                        legacy_sat_sum_for_write(amount)?,
+                        BillRecourseReasonBlockData::Pay,
+                    ),
                 };
                 // calculate payment address with unique tweak
                 let address_to_pay = get_address_to_pay(
@@ -363,7 +368,7 @@ impl BillService {
                 .map_err(|e| Error::Protocol(e.into()))?
             }
             // can be anon to mint
-            BillAction::Mint(mint, sum) => {
+            BillAction::Mint(mint, amount) => {
                 validate_node_id_network(&mint.node_id(), self.config.bitcoin_network())?;
                 let block_data = BillMintBlockData {
                     endorser: if holder_is_anon {
@@ -373,7 +378,7 @@ impl BillService {
                         signer_public_data.clone().into()
                     },
                     endorsee: mint.clone().into(),
-                    sum: sum.clone(),
+                    sum: legacy_sat_sum_for_write(amount)?,
                     signatory: signatory_for_signer(
                         holder_is_anon,
                         signing_keys.signatory_identity,
@@ -403,7 +408,7 @@ impl BillService {
                 .map_err(|e| Error::Protocol(e.into()))?
             }
             // can be anon to offer to sell
-            BillAction::OfferToSell(buyer, sum, buying_deadline_timestamp) => {
+            BillAction::OfferToSell(buyer, rated_amount, buying_deadline_timestamp) => {
                 validate_node_id_network(&buyer.node_id(), self.config.bitcoin_network())?;
                 // calculate payment address with unique tweak
                 let address_to_pay = get_address_to_pay(
@@ -426,7 +431,7 @@ impl BillService {
                     },
                     buyer: buyer.clone().into(),
                     payment_data: BillPaymentBlockData {
-                        sum: sum.clone(),
+                        sum: legacy_sat_sum_for_write(&rated_amount.amount())?,
                         payment_address: address_to_pay,
                         payment_deadline: *buying_deadline_timestamp,
                     },
@@ -668,6 +673,9 @@ impl BillService {
             }
         };
 
+        block
+            .validate_money_for_bill(&bill.amount, bill_keys)
+            .map_err(|e| Error::Protocol(e.into()))?;
         validate_and_append_bill_block(blockchain, block.clone())?;
 
         Ok(block)

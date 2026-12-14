@@ -689,8 +689,8 @@ Object? _simplify(Object? value) {
 
   if (value is bill_data.BillHistoryBlockPaymentDataFfi) {
     return {
-      'currency': value.currency,
-      'sum': value.sum,
+      'ratedAmount': _simplify(value.ratedAmount),
+      'recordedSettlementAmount': _simplify(value.recordedSettlementAmount),
       'paymentAddress': value.paymentAddress,
     };
   }

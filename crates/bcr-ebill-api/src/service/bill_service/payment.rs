@@ -123,6 +123,9 @@ impl BillService {
             issue.id,
             holder_node_id,
         );
+        let legacy_issue_sum = chain
+            .get_legacy_issue_sum(bill_keys)
+            .map_err(|e| super::Error::Protocol(e.into()))?;
         self.transport_service
             .notification_transport()
             .create_local_bill_notification(
@@ -130,7 +133,7 @@ impl BillService {
                 &issue.id,
                 BillEventType::BillPaid,
                 Some(ActionType::CheckBill),
-                Some(issue.sum),
+                Some(legacy_issue_sum),
             )
             .await?;
         Ok(())
@@ -149,14 +152,7 @@ impl BillService {
         if let Ok(RecourseWaitingForPayment::Yes(payment_info)) =
             chain.is_last_request_to_recourse_block_waiting_for_payment(&bill_keys, now)
         {
-            let instruction = match chain.get_payment_instruction(payment_info.block_id, &bill_keys)
-            {
-                Ok(instruction) => instruction,
-                Err(e) => {
-                    log::error!("Error checking recourse payment for {bill_id}: {e}");
-                    return Ok(());
-                }
-            };
+            let instruction = &payment_info.instruction;
             let settlement_sats = as_sat(&instruction.settlement_amount)?;
             // check if paid
             if let Ok(payment_state) = self
@@ -281,15 +277,7 @@ impl BillService {
         if let Ok(OfferToSellWaitingForPayment::Yes(payment_info)) =
             chain.is_last_offer_to_sell_block_waiting_for_payment(&bill_keys, now)
         {
-            let instruction = match chain.get_payment_instruction(payment_info.block_id, &bill_keys)
-            {
-                Ok(instruction) => instruction,
-                Err(e) => {
-                    log::error!("Error checking offer to sell payment for {bill_id}: {e}");
-                    return Ok(());
-                }
-            };
-
+            let instruction = &payment_info.instruction;
             let settlement_sats = as_sat(&instruction.settlement_amount)?;
             // check if paid
             if let Ok(payment_state) = self
