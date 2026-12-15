@@ -11,6 +11,7 @@ pub mod identity;
 pub mod identity_chain;
 pub mod identity_transaction;
 pub mod mint;
+pub mod monetary_upgrade;
 pub mod nostr_chain_event;
 pub mod nostr_contact_store;
 pub mod nostr_event_offset;

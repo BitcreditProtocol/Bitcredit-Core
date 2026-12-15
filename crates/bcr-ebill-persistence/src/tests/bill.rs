@@ -32,7 +32,7 @@ use bcr_ebill_core::{
 };
 use std::collections::HashSet;
 
-fn paid_data() -> PaidData {
+pub(super) fn paid_data() -> PaidData {
     PaidData {
         block_time: test_ts(),
         block_hash: "000000000061ad7b0d52af77e5a9dbcdc421bf00e93992259f16b2cf2693c4b1".to_owned(),
@@ -41,7 +41,11 @@ fn paid_data() -> PaidData {
     }
 }
 
-fn request_to_pay_block(id: &BillId, previous: &BillBlock, timestamp: Timestamp) -> BillBlock {
+pub(super) fn request_to_pay_block(
+    id: &BillId,
+    previous: &BillBlock,
+    timestamp: Timestamp,
+) -> BillBlock {
     BillBlock::create_legacy_block_for_request_to_pay(
         id.clone(),
         previous,
@@ -89,7 +93,11 @@ fn request_to_accept_block(id: &BillId, previous: &BillBlock, timestamp: Timesta
     .expect("request to accept block works")
 }
 
-fn offer_to_sell_block(id: &BillId, previous: &BillBlock, timestamp: Timestamp) -> BillBlock {
+pub(super) fn offer_to_sell_block(
+    id: &BillId,
+    previous: &BillBlock,
+    timestamp: Timestamp,
+) -> BillBlock {
     BillBlock::create_legacy_block_for_offer_to_sell(
         id.clone(),
         previous,
@@ -150,7 +158,11 @@ fn sell_block(id: &BillId, previous: &BillBlock, timestamp: Timestamp) -> BillBl
     .unwrap()
 }
 
-fn request_recourse_block(id: &BillId, previous: &BillBlock, timestamp: Timestamp) -> BillBlock {
+pub(super) fn request_recourse_block(
+    id: &BillId,
+    previous: &BillBlock,
+    timestamp: Timestamp,
+) -> BillBlock {
     BillBlock::create_legacy_block_for_request_recourse(
         id.clone(),
         previous,
