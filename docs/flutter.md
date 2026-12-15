@@ -47,8 +47,7 @@ library is in `build/native_assets/<os>/` (on Linux
 `build/native_assets/linux/libbcr_ebill_flutter_ffi.so`), where
 flutter_rust_bridge's default loader does not look. Tests that call into Rust
 must set `FRB_DART_LOAD_EXTERNAL_LIBRARY_NATIVE_LIB_DIR` to that directory or
-pass `externalLibrary: ExternalLibrary.open(<path>)` to `RustLib.init`. The
-same layout was seen on macOS (a `.dylib`) for Wallet-Core's `wallet_ffi`.
+pass `externalLibrary: ExternalLibrary.open(<path>)` to `RustLib.init`.
 Integration tests (`flutter test integration_test/... -d linux`) run as an app
 and load the library normally.
 
@@ -83,18 +82,16 @@ hooks:
       use_precompiled_binaries: true
 ```
 
-Without this setting the hook uses precompiled binaries only when rustup is not
-installed. Hooks do not see the app's environment variables, so the old
-`CARGOKIT_USE_PRECOMPILED_BINARIES` variable and `cargokit_options.yaml` no
-longer have any effect.
+By default the hook tries precompiled binaries only when rustup is unavailable.
+Flutter passes a restricted environment to build hooks. The hook ignores
+`CARGOKIT_USE_PRECOMPILED_BINARIES` and `cargokit_options.yaml`.
 
-The same reduced environment leaves the hook without an SSH agent. The crate's
-git dependencies are fetched over HTTPS, but if your git config rewrites GitHub
-HTTPS URLs to SSH, cargo's fetch inside the hook fails with a publickey error
-(seen on macOS with Flutter 3.50.0 in `example/`). Running `cargo fetch` once
-from a normal shell in the repository root fills cargo's git cache, and the
-hook then builds. Opting in to precompiled binaries avoids the fetch on the
-targets listed above.
+That restricted environment has no SSH agent (`SSH_AUTH_SOCK` is not passed).
+The crate's git dependencies are fetched over HTTPS, but if your git config
+rewrites GitHub HTTPS URLs to SSH, cargo's fetch inside the hook fails with a
+publickey error. Running `cargo fetch` once from a normal shell in the
+repository root fills cargo's git cache, and the hook then builds. A verified
+precompiled binary avoids the cargo fetch.
 
 `dart run` first runs the build hooks of the program's dependency graph for
 the host platform. A script in an app, such as `dart run bin/tool.dart`,
@@ -106,22 +103,19 @@ this hook only if that executable's package depends on `ebill_flutter_ffi`
 The hook downloads the binary for the current crate hash and target from the
 `precompiled_<crate hash>` release, verifies its signature against the public
 key in [`precompiled_binaries.yaml`](../precompiled_binaries.yaml), and builds
-locally with Rust if no verified binary is available. Downloads that stall or
-fail with a network error, HTTP 429 or 5xx are retried a few times before the
-hook falls back to the local build. Binaries are built for Android API 24, iOS
-15 and macOS 13. Flutter passes the app's `minSdk` to the hook, so an Android app
-with a `minSdk` below 24 builds locally; for iOS and macOS, Flutter always asks
-for 15 and 13, so the binaries always match.
+locally with Rust if no verified binary is available. If rustup is missing too,
+the build fails with instructions to install it. Binaries are built for Android
+API 24, iOS 15 and macOS 13. Flutter passes the app's `minSdk` to the hook, so
+an Android app with a `minSdk` below 24 builds locally; for iOS and macOS,
+Flutter always asks for 15 and 13, so the binaries always match.
 
-The crate hash covers every file in every workspace crate's directory (path
-and exact bytes; a CRLF in UTF-8 text counts as LF, so a Windows checkout gets
-the same hash), the workspace `Cargo.toml`, `Cargo.lock` and
-`.cargo/config.toml`, `rust-toolchain.toml`, `precompiled_binaries.yaml` and
-those minimum versions. A change to any of these, such as a new migration file
-or a removed final newline, selects a new release, and a local build re-runs
-cargo. Other build inputs are not hashed: the NDK and Xcode versions and the
-hook's and release tool's own code. A change there alone keeps the crate hash,
-so apps keep getting the binaries already published for it.
+The crate hash covers relative paths and file contents in every workspace crate
+(excluding `target/` and hidden entries except `.cargo/`), the workspace
+`Cargo.toml`, `Cargo.lock` and `.cargo/config.toml`, `rust-toolchain.toml`,
+`precompiled_binaries.yaml` and those minimum versions. CRLF counts as LF in
+UTF-8 text. Changes to these also re-run local cargo builds. The NDK and Xcode
+versions and the hook's and release tool's own code are excluded, so changing
+only those keeps the published binaries.
 
 The binaries are built when a `v*` tag is pushed and published as a
 `precompiled_<crate hash>` prerelease of this repository. Pin the dependency
