@@ -1,4 +1,5 @@
-use crate::protocol::{Sum, Timestamp};
+use crate::protocol::Timestamp;
+use crate::protocol::money::Amount;
 use bcr_common::core::{BillId, NodeId};
 use strum::{AsRefStr, EnumDiscriminants, EnumString, IntoStaticStr};
 use uuid::Uuid;
@@ -56,8 +57,8 @@ pub struct MintOffer {
     pub keyset_id: String,
     /// The expiration of the offer
     pub expiration_timestamp: Timestamp,
-    /// The discounted sum the mint offers us
-    pub discounted_sum: Sum,
+    /// The discounted nominal amount offered by the mint denominated in the currency of the bill
+    pub discounted_amount: Amount,
     /// The proofs, encoded as a bitcrB token
     pub proofs: Option<String>,
     /// Whether the proofs were spent according to the mint

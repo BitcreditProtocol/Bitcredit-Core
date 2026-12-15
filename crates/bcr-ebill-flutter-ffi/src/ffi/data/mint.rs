@@ -1,3 +1,4 @@
+use super::money::AmountFfi;
 use bcr_ebill_core::protocol::mint::{MintOffer, MintRequest, MintRequestState, MintRequestStatus};
 
 #[derive(Debug, Clone)]
@@ -62,7 +63,7 @@ pub struct MintOfferFfi {
     pub mint_request_id: String,
     pub keyset_id: String,
     pub expiration_timestamp: u64,
-    pub discounted_sum: String,
+    pub discounted_amount: AmountFfi,
     pub proofs: Option<String>,
     pub proofs_spent: bool,
 }
@@ -73,7 +74,7 @@ impl From<MintOffer> for MintOfferFfi {
             mint_request_id: val.mint_request_id.to_string(),
             keyset_id: val.keyset_id.to_owned(),
             expiration_timestamp: val.expiration_timestamp.inner(),
-            discounted_sum: val.discounted_sum.as_sat_string(),
+            discounted_amount: val.discounted_amount.into(),
             proofs: val.proofs.to_owned(),
             proofs_spent: val.proofs_spent,
         }

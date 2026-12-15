@@ -558,6 +558,16 @@ mod tests {
         assert!(chain.is_ok());
         assert!(chain.as_ref().unwrap().is_chain_valid());
 
+        let create_block = chain.as_ref().unwrap().get_latest_block();
+        assert!(
+            create_block
+                .data()
+                .starts_with(&[0, 0, 0, 0, 0xff, 1, 1, 0])
+        );
+        assert_eq!(create_block.payload_version().unwrap(), 1);
+        assert!(create_block.validate_hash());
+        assert!(create_block.verify());
+
         let mut chain = chain.unwrap();
         let update_block = CompanyBlock::create_block_for_update(
             id.clone(),
@@ -581,6 +591,16 @@ mod tests {
             test_ts() + 1,
         );
         assert!(update_block.is_ok());
+        assert!(
+            update_block
+                .as_ref()
+                .unwrap()
+                .data()
+                .starts_with(&[0, 0, 0, 0, 0xff, 1, 1, 0])
+        );
+        assert_eq!(update_block.as_ref().unwrap().payload_version().unwrap(), 1);
+        assert!(update_block.as_ref().unwrap().validate_hash());
+        assert!(update_block.as_ref().unwrap().verify());
         chain.try_add_block(update_block.unwrap());
 
         let bill_block = CompanyBlock::create_block_for_sign_company_bill(

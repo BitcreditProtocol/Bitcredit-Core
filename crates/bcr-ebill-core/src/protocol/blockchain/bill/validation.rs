@@ -20,8 +20,6 @@ use crate::protocol::{
 pub fn validate_bill_issue(data: &BillIssueData) -> Result<(), ProtocolValidationError> {
     // New issue must have a valid nominal amount
     validate_bill_amount(&data.amount)?;
-    // Issue remains SAT-only until V2 writing is activated
-    as_sat(&data.amount)?;
 
     // anon users can't issue bill
     if let BillParticipant::Anon(_) = data.drawer_public_data {
@@ -112,28 +110,6 @@ pub fn validate_v2_action_money(
     validate_payment_nominal_amount(face_amount, &amount, must_match_face_amount)?;
     calculate_settlement_amount(amount, rate)?;
     Ok(())
-}
-
-/// Temporary authoring restrictions while production
-/// writing still uses legacy V1 payloads.
-///
-/// Do not use this function to validate historical
-/// incoming blockchain data.
-pub fn validate_legacy_action_money(
-    action: &BillAction,
-    face_amount: &Amount,
-) -> Result<(), ProtocolValidationError> {
-    if matches!(
-        action,
-        BillAction::RequestToPay(..)
-            | BillAction::OfferToSell(..)
-            | BillAction::RequestRecourse(..)
-            | BillAction::Mint(..)
-    ) {
-        as_sat(face_amount)?;
-    }
-
-    validate_v2_action_money(action, face_amount)
 }
 
 /// Validates the monetary contents of a continuation payload against the original Issue amount
@@ -886,7 +862,7 @@ mod tests {
     }
 
     fn valid_bill_blockchain_issue(issue_block_data: BillIssueBlockData) -> BillBlockchain {
-        let chain = BillBlockchain::new(
+        let chain = BillBlockchain::new_legacy(
             &issue_block_data,
             BcrKeys::from_private_key(&private_key_test()),
             None,
@@ -904,7 +880,7 @@ mod tests {
 
     fn add_req_to_accept_block(mut chain: BillBlockchain) -> BillBlockchain {
         let ts = chain.get_latest_block().timestamp + 1;
-        let block = BillBlock::create_block_for_request_to_accept(
+        let block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id_test(),
             chain.get_latest_block(),
             &BillRequestToAcceptBlockData {
@@ -931,7 +907,7 @@ mod tests {
         endorsee: BillIdentParticipant,
         endorser: BillIdentParticipant,
     ) -> BillBlockchain {
-        let block = BillBlock::create_block_for_endorse(
+        let block = BillBlock::create_legacy_block_for_endorse(
             bill_id_test(),
             chain.get_latest_block(),
             &BillEndorseBlockData {
@@ -954,7 +930,7 @@ mod tests {
     }
 
     fn add_accept_block(mut chain: BillBlockchain) -> BillBlockchain {
-        let block = BillBlock::create_block_for_accept(
+        let block = BillBlock::create_legacy_block_for_accept(
             bill_id_test(),
             chain.get_latest_block(),
             &BillAcceptBlockData {
@@ -977,7 +953,7 @@ mod tests {
 
     fn add_req_to_pay_block(mut chain: BillBlockchain) -> BillBlockchain {
         let ts = chain.get_latest_block().timestamp + 1;
-        let block = BillBlock::create_block_for_request_to_pay(
+        let block = BillBlock::create_legacy_block_for_request_to_pay(
             bill_id_test(),
             chain.get_latest_block(),
             &BillRequestToPayBlockData {
@@ -1005,7 +981,7 @@ mod tests {
 
     fn add_offer_to_sell_block(mut chain: BillBlockchain) -> BillBlockchain {
         let ts = chain.get_latest_block().timestamp + 1;
-        let block = BillBlock::create_block_for_offer_to_sell(
+        let block = BillBlock::create_legacy_block_for_offer_to_sell(
             bill_id_test(),
             chain.get_latest_block(),
             &BillOfferToSellBlockData {
@@ -1034,7 +1010,7 @@ mod tests {
 
     fn add_req_to_recourse_accept_block(mut chain: BillBlockchain) -> BillBlockchain {
         let ts = chain.get_latest_block().timestamp + 1;
-        let block = BillBlock::create_block_for_request_recourse(
+        let block = BillBlock::create_legacy_block_for_request_recourse(
             bill_id_test(),
             chain.get_latest_block(),
             &BillRequestRecourseBlockData {
@@ -1064,7 +1040,7 @@ mod tests {
 
     fn add_req_to_recourse_payment_block(mut chain: BillBlockchain) -> BillBlockchain {
         let ts = chain.get_latest_block().timestamp + 1;
-        let block = BillBlock::create_block_for_request_recourse(
+        let block = BillBlock::create_legacy_block_for_request_recourse(
             bill_id_test(),
             chain.get_latest_block(),
             &BillRequestRecourseBlockData {
@@ -1093,7 +1069,7 @@ mod tests {
     }
 
     fn add_reject_accept_block(mut chain: BillBlockchain) -> BillBlockchain {
-        let block = BillBlock::create_block_for_reject_to_accept(
+        let block = BillBlock::create_legacy_block_for_reject_to_accept(
             bill_id_test(),
             chain.get_latest_block(),
             &BillRejectBlockData {
@@ -1115,7 +1091,7 @@ mod tests {
     }
 
     fn add_reject_pay_block(mut chain: BillBlockchain) -> BillBlockchain {
-        let block = BillBlock::create_block_for_reject_to_pay(
+        let block = BillBlock::create_legacy_block_for_reject_to_pay(
             bill_id_test(),
             chain.get_latest_block(),
             &BillRejectBlockData {
@@ -1137,7 +1113,7 @@ mod tests {
     }
 
     fn add_reject_buy_block(mut chain: BillBlockchain) -> BillBlockchain {
-        let block = BillBlock::create_block_for_reject_to_buy(
+        let block = BillBlock::create_legacy_block_for_reject_to_buy(
             bill_id_test(),
             chain.get_latest_block(),
             &BillRejectToBuyBlockData {
@@ -1160,7 +1136,7 @@ mod tests {
 
     #[allow(dead_code)]
     fn add_reject_recourse_block(mut chain: BillBlockchain) -> BillBlockchain {
-        let block = BillBlock::create_block_for_reject_to_pay_recourse(
+        let block = BillBlock::create_legacy_block_for_reject_to_pay_recourse(
             bill_id_test(),
             chain.get_latest_block(),
             &BillRejectBlockData {
@@ -1182,7 +1158,7 @@ mod tests {
     }
 
     fn add_recourse_accept_block(mut chain: BillBlockchain) -> BillBlockchain {
-        let block = BillBlock::create_block_for_recourse(
+        let block = BillBlock::create_legacy_block_for_recourse(
             bill_id_test(),
             chain.get_latest_block(),
             &BillRecourseBlockData {
@@ -1632,7 +1608,7 @@ mod tests {
         ];
         for action in actions {
             assert_eq!(
-                validate_legacy_action_money(&action, &face_amount,),
+                validate_v2_action_money(&action, &face_amount,),
                 Ok(()),
                 "Unexpected failure for {action:?}",
             );
@@ -1646,7 +1622,7 @@ mod tests {
         rate.rate = Decimal::new(2, 0);
         let action = BillAction::RequestToPay(rate, test_ts() + DAY_IN_SECS, None);
         assert_eq!(
-            validate_legacy_action_money(&action, &face_amount,),
+            validate_v2_action_money(&action, &face_amount,),
             Err(ProtocolValidationError::InvalidSum),
         );
     }
@@ -1664,7 +1640,7 @@ mod tests {
             None,
         );
         assert_eq!(
-            validate_legacy_action_money(&action, &face_amount,),
+            validate_v2_action_money(&action, &face_amount,),
             Err(ProtocolValidationError::InvalidCurrency),
         );
     }
@@ -1689,7 +1665,7 @@ mod tests {
             test_ts() + DAY_IN_SECS,
         );
         assert_eq!(
-            validate_legacy_action_money(&action, &face_amount,),
+            validate_v2_action_money(&action, &face_amount,),
             Err(ProtocolValidationError::InvalidCurrency),
         );
     }
@@ -1707,13 +1683,10 @@ mod tests {
             quote: DEFAULT_CURRENCY_UNIT,
         };
         let action = BillAction::RequestToPay(rate, test_ts() + DAY_IN_SECS, None);
-        assert_eq!(
-            validate_legacy_action_money(&action, &face_amount,),
-            Err(ProtocolValidationError::InvalidCurrency),
-        );
+        assert_eq!(validate_v2_action_money(&action, &face_amount), Ok(()));
         let mint_action = BillAction::Mint(valid_other_bill_participant(), sat_amount_test(500));
         assert_eq!(
-            validate_legacy_action_money(&mint_action, &face_amount,),
+            validate_v2_action_money(&mint_action, &face_amount),
             Err(ProtocolValidationError::InvalidCurrency),
         );
     }
@@ -1726,7 +1699,7 @@ mod tests {
             test_ts() + DAY_IN_SECS,
         );
         assert!(matches!(
-            validate_legacy_action_money(&action, &sat_amount_test(1500),),
+            validate_v2_action_money(&action, &sat_amount_test(1500),),
             Err(ProtocolValidationError::InvalidAmount(_)),
         ));
     }
@@ -1803,11 +1776,6 @@ mod tests {
                 validate_v2_action_money(&action, &face_amount,),
                 Ok(()),
                 "Unexpected V2 failure for {action:?}",
-            );
-            // The current production writer still cannot author any of these USD actions
-            assert_eq!(
-                validate_legacy_action_money(&action, &face_amount,),
-                Err(ProtocolValidationError::InvalidCurrency),
             );
         }
     }

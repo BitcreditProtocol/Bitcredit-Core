@@ -1320,7 +1320,7 @@ mod tests {
         endorsee.node_id = node_id_test_other();
         let bill = get_test_bitcredit_bill(&bill_id_test(), &payer, &payee, None, None);
         let chain = get_genesis_chain(Some(bill.clone()));
-        let block = BillBlock::create_block_for_endorse(
+        let block = BillBlock::create_legacy_block_for_endorse(
             bill_id_test(),
             chain.get_latest_block(),
             &BillEndorseBlockData {
@@ -1414,7 +1414,7 @@ mod tests {
         let chain = get_genesis_chain(Some(bill.clone()));
 
         let ts = chain.get_latest_block().timestamp + 1000;
-        let block1 = BillBlock::create_block_for_request_to_accept(
+        let block1 = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             chain.get_latest_block(),
             &BillRequestToAcceptBlockData {
@@ -1432,7 +1432,7 @@ mod tests {
         )
         .unwrap();
 
-        let block2 = BillBlock::create_block_for_accept(
+        let block2 = BillBlock::create_legacy_block_for_accept(
             bill_id.clone(),
             &block1,
             &BillAcceptBlockData {
@@ -1540,7 +1540,7 @@ mod tests {
         let keys = get_bill_keys();
 
         // appendable, but invalid bill action
-        let invalid_block = BillBlock::create_block_for_reject_to_pay(
+        let invalid_block = BillBlock::create_legacy_block_for_reject_to_pay(
             bill_id_test(),
             chain.get_latest_block(),
             &BillRejectBlockData {
@@ -1665,7 +1665,7 @@ mod tests {
         let chain = get_genesis_chain(Some(bill.clone()));
 
         // reject to pay without a request to accept will fail
-        let block = BillBlock::create_block_for_reject_to_pay(
+        let block = BillBlock::create_legacy_block_for_reject_to_pay(
             bill_id_test(),
             chain.get_latest_block(),
             &BillRejectBlockData {
@@ -1730,7 +1730,7 @@ mod tests {
         let bill = get_test_bitcredit_bill(&bill_id_test(), &payer, &payee, None, None);
         let chain = get_genesis_chain(Some(bill.clone()));
 
-        let block = BillBlock::create_block_for_endorse(
+        let block = BillBlock::create_legacy_block_for_endorse(
             bill_id_test(),
             chain.get_latest_block(),
             &BillEndorseBlockData {
@@ -1794,7 +1794,7 @@ mod tests {
         let bill = get_test_bitcredit_bill(&bill_id_test(), &payer, &payee, None, None);
         let chain = get_genesis_chain(Some(bill.clone()));
 
-        let block = BillBlock::create_block_for_endorse(
+        let block = BillBlock::create_legacy_block_for_endorse(
             bill_id_test(),
             chain.get_latest_block(),
             &BillEndorseBlockData {
@@ -1892,7 +1892,7 @@ mod tests {
         let chain = get_genesis_chain(Some(bill.clone()));
 
         // Create a valid block first
-        let mut split_block = BillBlock::create_block_for_request_to_accept(
+        let mut split_block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id_test(),
             chain.get_latest_block(),
             &BillRequestToAcceptBlockData {
@@ -1968,7 +1968,7 @@ mod tests {
         // Create a block at height 2 (we only have block 1, so gap of 1 block)
         // Create an intermediate block first to establish proper chain
         let prev_block = chain.get_latest_block();
-        let intermediate_block = BillBlock::create_block_for_request_to_accept(
+        let intermediate_block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id_test(),
             prev_block,
             &BillRequestToAcceptBlockData {
@@ -1990,7 +1990,7 @@ mod tests {
 
         // Now create a gapped block at height 3, but we'll try to add it without intermediate_block
         // This creates a gap (we have block 1, but trying to add block 3)
-        let gapped_block = BillBlock::create_block_for_accept(
+        let gapped_block = BillBlock::create_legacy_block_for_accept(
             bill_id_test(),
             &intermediate_block,
             &BillAcceptBlockData {
@@ -2060,7 +2060,7 @@ mod tests {
         // raw:   1 A2 A2 A2
         // valid: 1 A2
         let a_ts = genesis.timestamp + 1000;
-        let a2 = BillBlock::create_block_for_request_to_accept(
+        let a2 = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             &genesis,
             &BillRequestToAcceptBlockData {
@@ -2081,7 +2081,7 @@ mod tests {
         // Candidate B
         // raw + valid: 1 B2 B3
         let b_ts = genesis.timestamp + 2000;
-        let b2 = BillBlock::create_block_for_request_to_accept(
+        let b2 = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             &genesis,
             &BillRequestToAcceptBlockData {
@@ -2098,7 +2098,7 @@ mod tests {
             b_ts,
         )
         .unwrap();
-        let b3 = BillBlock::create_block_for_accept(
+        let b3 = BillBlock::create_legacy_block_for_accept(
             bill_id.clone(),
             &b2,
             &BillAcceptBlockData {
@@ -2156,7 +2156,7 @@ mod tests {
 
             // Build a structurally valid but protocol-invalid tail: another request to accept while B2's request is active
             let invalid_ts = b2.timestamp + 1000;
-            let invalid_b3 = BillBlock::create_block_for_request_to_accept(
+            let invalid_b3 = BillBlock::create_legacy_block_for_request_to_accept(
                 bill_id.clone(),
                 &b2,
                 &BillRequestToAcceptBlockData {
@@ -2338,7 +2338,7 @@ mod tests {
         let local_chain = get_genesis_chain(Some(bill));
         let genesis = local_chain.get_first_block().clone();
         let ts = genesis.timestamp + 1000;
-        let block2 = BillBlock::create_block_for_request_to_accept(
+        let block2 = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             &genesis,
             &BillRequestToAcceptBlockData {
@@ -2356,7 +2356,7 @@ mod tests {
         )
         .unwrap();
 
-        let block3 = BillBlock::create_block_for_accept(
+        let block3 = BillBlock::create_legacy_block_for_accept(
             bill_id.clone(),
             &block2,
             &BillAcceptBlockData {
@@ -2497,7 +2497,7 @@ mod tests {
         let chain = get_genesis_chain(Some(bill));
         let bill_keys = BcrKeys::from_private_key(&private_key_test());
         let bill_first_version = chain.get_first_version_bill(&bill_keys).unwrap();
-        let invalid_block = BillBlock::create_block_for_reject_to_pay(
+        let invalid_block = BillBlock::create_legacy_block_for_reject_to_pay(
             bill_id_test(),
             chain.get_latest_block(),
             &BillRejectBlockData {
@@ -2557,7 +2557,7 @@ mod tests {
 
         let ts = genesis_chain.get_latest_block().timestamp + 1000;
 
-        let local_block = BillBlock::create_block_for_request_to_accept(
+        let local_block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             genesis_chain.get_latest_block(),
             &BillRequestToAcceptBlockData {
@@ -2578,7 +2578,7 @@ mod tests {
         let mut local_chain = genesis_chain.clone();
         local_chain.try_add_block(local_block.clone());
 
-        let remote_block = BillBlock::create_block_for_request_to_accept(
+        let remote_block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             genesis_chain.get_latest_block(),
             &BillRequestToAcceptBlockData {
@@ -2732,7 +2732,7 @@ mod tests {
 
         // Local chain has a block that was not published to Nostr
         let ts = genesis_chain.get_latest_block().timestamp + 1000;
-        let local_only_block = BillBlock::create_block_for_request_to_accept(
+        let local_only_block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             genesis_chain.get_latest_block(),
             &BillRequestToAcceptBlockData {
@@ -2931,7 +2931,7 @@ mod tests {
         let local_chain = get_genesis_chain(Some(bill.clone()));
 
         let ts = local_chain.get_latest_block().timestamp + 1000;
-        let remote_block = BillBlock::create_block_for_request_to_accept(
+        let remote_block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             local_chain.get_latest_block(),
             &BillRequestToAcceptBlockData {
@@ -3064,7 +3064,7 @@ mod tests {
         let ts = genesis_chain.get_latest_block().timestamp + 1000;
 
         // Local block has the earlier timestamp and would therefore normally win
-        let local_block = BillBlock::create_block_for_request_to_accept(
+        let local_block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             genesis_chain.get_latest_block(),
             &BillRequestToAcceptBlockData {
@@ -3086,7 +3086,7 @@ mod tests {
         assert!(local_chain.try_add_block(local_block.clone()));
 
         // Remote fork has a later timestamp, so Normal mode would reject it
-        let remote_block = BillBlock::create_block_for_request_to_accept(
+        let remote_block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             genesis_chain.get_latest_block(),
             &BillRequestToAcceptBlockData {
@@ -3559,7 +3559,7 @@ mod tests {
         let genesis_chain = get_genesis_chain(Some(bill));
 
         let ts = genesis_chain.get_latest_block().timestamp + 1000;
-        let block1 = BillBlock::create_block_for_request_to_accept(
+        let block1 = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             genesis_chain.get_latest_block(),
             &BillRequestToAcceptBlockData {
@@ -3780,7 +3780,7 @@ mod tests {
         let genesis = local_chain.get_latest_block().clone();
 
         let ts = genesis.timestamp + 1000;
-        let remote_block = BillBlock::create_block_for_request_to_accept(
+        let remote_block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             &genesis,
             &BillRequestToAcceptBlockData {
@@ -3891,7 +3891,7 @@ mod tests {
 
         // Invalid chain - local branch has later timestamp
         let matching_ts = genesis.timestamp + 2000;
-        let matching_block = BillBlock::create_block_for_request_to_accept(
+        let matching_block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             &genesis,
             &BillRequestToAcceptBlockData {
@@ -3915,7 +3915,7 @@ mod tests {
         // Remote Nostr branch sorts before the matching branch because
         // its tip timestamp is earlier
         let competing_ts = genesis.timestamp + 1000;
-        let competing_block = BillBlock::create_block_for_request_to_accept(
+        let competing_block = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             &genesis,
             &BillRequestToAcceptBlockData {
@@ -4048,7 +4048,7 @@ mod tests {
 
         // #2: this is the missing block whose Nostr metadata we want to recover
         let ts = genesis.timestamp + 1000;
-        let predecessor = BillBlock::create_block_for_request_to_accept(
+        let predecessor = BillBlock::create_legacy_block_for_request_to_accept(
             bill_id.clone(),
             &genesis,
             &BillRequestToAcceptBlockData {
@@ -4067,7 +4067,7 @@ mod tests {
         .unwrap();
 
         // #3: already persisted locally, but not published to Nostr yet
-        let new_local_block = BillBlock::create_block_for_accept(
+        let new_local_block = BillBlock::create_legacy_block_for_accept(
             bill_id.clone(),
             &predecessor,
             &BillAcceptBlockData {
@@ -4251,7 +4251,7 @@ mod tests {
         let sum = legacy_sat_sum_for_write(&bill.amount).unwrap();
         let mut local = get_genesis_chain(Some(bill));
         let accept_ts = local.get_latest_block().timestamp + 1000;
-        let accept = BillBlock::create_block_for_accept(
+        let accept = BillBlock::create_legacy_block_for_accept(
             bill_id.clone(),
             local.get_latest_block(),
             &BillAcceptBlockData {
@@ -4273,7 +4273,7 @@ mod tests {
             node_id: NodeId::new(mint_keys.pub_key(), network),
         });
         let mint_block = |ts| {
-            BillBlock::create_block_for_mint(
+            BillBlock::create_legacy_block_for_mint(
                 bill_id.clone(),
                 local.get_latest_block(),
                 &BillMintBlockData {
@@ -4298,7 +4298,7 @@ mod tests {
         let a = mint_block(accept_ts + 1000);
         let b = mint_block(accept_ts + 2000);
         let c_ts = std::cmp::max(b.timestamp + 1000, maturity);
-        let c = BillBlock::create_block_for_request_to_pay(
+        let c = BillBlock::create_legacy_block_for_request_to_pay(
             bill_id.clone(),
             &b,
             &BillRequestToPayBlockData {

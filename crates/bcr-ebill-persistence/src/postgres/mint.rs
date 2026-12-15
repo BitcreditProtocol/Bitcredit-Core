@@ -12,11 +12,11 @@ use crate::{
     traits::mint::MintStoreApi,
 };
 use async_trait::async_trait;
-use bcr_common::core::{BillId, NodeId};
+use bcr_common::core::{BillId, NodeId, amount::Amount};
 use bcr_ebill_core::{
     application::ServiceTraitBounds,
     protocol::{
-        Sum, Timestamp,
+        Timestamp,
         mint::{MintOffer, MintRequest, MintRequestStatus},
     },
 };
@@ -264,23 +264,21 @@ impl MintStoreApi for PostgresMintStore {
         mint_request_id: &Uuid,
         keyset_id: &str,
         expiration_timestamp: Timestamp,
-        discounted_sum: Sum,
+        discounted_amount: Amount,
     ) -> Result<()> {
         let row = NewMintOffer::new(
             mint_request_id,
             keyset_id,
             expiration_timestamp,
-            &discounted_sum,
+            &discounted_amount,
         )?;
 
         let result = sqlx::query(INSERT_OFFER)
             .bind(row.mint_request_id)
             .bind(&row.keyset_id)
             .bind(row.expiration_timestamp)
-            .bind(row.discounted_sum_amount)
-            .bind(&row.discounted_sum_currency_code)
-            .bind(row.discounted_sum_currency_decimals)
-            .bind(&row.discounted_sum_reference_exchange_rate)
+            .bind(row.discounted_amount)
+            .bind(&row.discounted_amount_unit)
             .bind(Option::<Vec<u8>>::None)
             .bind(false)
             .bind(Option::<Vec<u8>>::None)

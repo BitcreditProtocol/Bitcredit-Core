@@ -23,7 +23,10 @@ pub struct NotificationFfi {
 }
 
 impl From<Notification> for NotificationFfi {
-    fn from(val: Notification) -> Self {
+    fn from(mut val: Notification) -> Self {
+        if let Err(e) = val.normalize_bill_payload() {
+            log::warn!("Could not normalize bill notification {}: {e}", val.id,);
+        }
         NotificationFfi {
             id: val.id,
             node_id: val.node_id.map(|id| id.to_string()),

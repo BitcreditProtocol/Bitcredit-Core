@@ -23,6 +23,21 @@
         * `settlement_amount` is for bitcoin payment URLs, QR codes etc.
     * Bill Actions
         * RequestToPay, OfferToSell and both recourse payloads now require `exchange_rate` / `rated_amount` / `amount`
+* Bill Notifications V2
+    * Bill notifications now contain `Option<Amount>` instead of `Option<Sum>` with this JSON
+        * `"amount": { "amount": 1500, "unit": "sat" }`
+* New versioned E-Bill Blockchain Format
+    * Introduced a new, versioned Block envelope and payload for identity/company/bill chains
+    * Newly authored blocks use encrypted envelope version 1
+        * Bill payloads: version 2
+        * Company payloads: version 1
+        * Identity payloads: version 1
+    * Historical unversioned blocks remain readable
+        * Historical signed bytes, hashes and signatures are not rewritten
+    * Bill chains may contain both V1 and V2 payloads
+    * Legacy V1 ordinary payment requests retain their Issue-based settlement interpretation
+     * V2 requests use an explicitly recorded SAT settlement amount
+    * Bill issuance supports `sat` and `usd`
 
 # 0.6.3
 

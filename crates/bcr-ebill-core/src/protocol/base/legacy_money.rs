@@ -89,18 +89,15 @@ impl Sum {
     }
 
     pub fn as_btc_string(&self) -> String {
-        // TODO (currency): in the future, we have to calculate this based on the exchange rate, if the currency is not SAT
         let amount = bitcoin::Amount::from_sat(self.amount);
         amount.to_string_in(bitcoin::Denomination::Bitcoin)
     }
 
     pub fn as_sat(&self) -> u64 {
-        // TODO (currency): in the future, we have to calculate this based on the exchange rate, if the currency is not SAT
         self.amount
     }
 
     pub fn as_sat_string(&self) -> String {
-        // TODO (currency): in the future, we have to calculate this based on the exchange rate, if the currency is not SAT
         self.amount.to_string()
     }
 

@@ -12,13 +12,11 @@ use crate::ffi::{
 };
 use bcr_common::core::BillId;
 use bcr_ebill_api::service::{Error, file_upload_service::detect_content_type_for_bytes};
+use bcr_ebill_core::protocol::money::supported_bill_currencies;
 use bcr_ebill_core::protocol::money::{Amount, as_sat, validate_bill_amount};
 use bcr_ebill_core::{
     application::GeneralSearchFilterItemType,
-    protocol::{
-        BitcoinAddress, ProtocolValidationError, constants::VALID_CURRENCIES,
-        crypto::BIP39_WORD_COUNT,
-    },
+    protocol::{BitcoinAddress, ProtocolValidationError, crypto::BIP39_WORD_COUNT},
 };
 use flutter_rust_bridge::frb;
 use std::str::FromStr;
@@ -46,10 +44,10 @@ pub async fn get_status() -> Result<StatusResponse, EbillFfiError> {
 #[frb]
 pub async fn currencies() -> Result<CurrenciesResponse, EbillFfiError> {
     Ok(CurrenciesResponse {
-        currencies: VALID_CURRENCIES
-            .iter()
-            .map(|vc| CurrencyResponse {
-                code: vc.to_ascii_lowercase(),
+        currencies: supported_bill_currencies()
+            .into_iter()
+            .map(|unit| CurrencyResponse {
+                code: unit.to_string(),
             })
             .collect(),
     })
@@ -143,9 +141,11 @@ pub async fn link_to_pay(pl: BtcAddressAndSumPayload) -> Result<LinkToPayRespons
     let settlement_sats = as_sat(&settlement_amount)?;
     validate_bill_amount(&settlement_amount)?;
     let parsed_bill_id = BillId::from_str(&pl.bill_id).map_err(ProtocolValidationError::from)?;
-    let result = ctx
-        .bill_service
-        .link_to_pay(&parsed_addr, settlement_sats, &parsed_bill_id);
+    let result = ctx.bill_service.link_to_pay(
+        &parsed_addr,
+        bitcoin::Amount::from_sat(settlement_sats),
+        &parsed_bill_id,
+    );
     Ok(LinkToPayResponse {
         link_to_pay: result,
     })

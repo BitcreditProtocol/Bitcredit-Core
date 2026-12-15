@@ -1,11 +1,23 @@
-use bcr_ebill_core::protocol::{Sum, mint::MintRequestStatus};
-
 use crate::{
     tests::tests::{bill_id_test, node_id_test, node_id_test_other, test_ts},
     traits::mint::MintStoreApi,
 };
+use bcr_common::{core::amount::Amount, ecash::CurrencyUnit};
+use bcr_ebill_core::protocol::mint::MintRequestStatus;
 
 pub async fn mint_store_contract<S>(store: &S)
+where
+    S: MintStoreApi + ?Sized,
+{
+    for unit in [
+        CurrencyUnit::new("sat").unwrap(),
+        CurrencyUnit::new("usd").unwrap(),
+    ] {
+        mint_store_contract_with_unit(store, unit).await;
+    }
+}
+
+pub async fn mint_store_contract_with_unit<S>(store: &S, unit: CurrencyUnit)
 where
     S: MintStoreApi + ?Sized,
 {
@@ -88,16 +100,16 @@ where
     );
 
     // Offer
-    let sum = Sum::new_sat(1500).unwrap();
+    let amount = Amount { amount: 1500, unit };
     store
-        .add_offer(&request_id, "keyset_id", timestamp, sum.clone())
+        .add_offer(&request_id, "keyset_id", timestamp, amount)
         .await
         .unwrap();
     let offer = store.get_offer(&request_id).await.unwrap().unwrap();
     assert_eq!(offer.mint_request_id, request_id);
     assert_eq!(offer.keyset_id, "keyset_id");
     assert_eq!(offer.expiration_timestamp, timestamp);
-    assert_eq!(offer.discounted_sum, sum);
+    assert_eq!(offer.discounted_amount, amount);
     assert!(offer.proofs.is_none());
     assert!(!offer.proofs_spent);
     assert!(offer.recovery_data.is_none());
@@ -109,7 +121,7 @@ where
                 &request_id,
                 "another",
                 timestamp,
-                Sum::new_sat(2000).unwrap(),
+                Amount { amount: 2000, unit }
             )
             .await
             .is_err()

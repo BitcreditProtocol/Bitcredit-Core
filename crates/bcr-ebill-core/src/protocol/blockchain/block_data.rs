@@ -28,8 +28,8 @@ pub(super) struct EncryptedBlockData {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum BlockDataEncoding {
+    #[allow(unused)]
     Legacy,
-    #[allow(dead_code)]
     Versioned {
         payload_version: u16,
     },

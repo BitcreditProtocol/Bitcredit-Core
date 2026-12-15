@@ -34,3 +34,4 @@ sqlx.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+bcr-ebill-core = { workspace = true, features = ["legacy-test-utils"] }

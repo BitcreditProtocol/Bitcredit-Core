@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import 'money.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'mint.freezed.dart';
@@ -14,7 +15,7 @@ class MintOfferFfi {
   final String mintRequestId;
   final String keysetId;
   final BigInt expirationTimestamp;
-  final String discountedSum;
+  final AmountFfi discountedAmount;
   final String? proofs;
   final bool proofsSpent;
 
@@ -22,7 +23,7 @@ class MintOfferFfi {
     required this.mintRequestId,
     required this.keysetId,
     required this.expirationTimestamp,
-    required this.discountedSum,
+    required this.discountedAmount,
     this.proofs,
     required this.proofsSpent,
   });
@@ -32,7 +33,7 @@ class MintOfferFfi {
       mintRequestId.hashCode ^
       keysetId.hashCode ^
       expirationTimestamp.hashCode ^
-      discountedSum.hashCode ^
+      discountedAmount.hashCode ^
       proofs.hashCode ^
       proofsSpent.hashCode;
 
@@ -44,7 +45,7 @@ class MintOfferFfi {
           mintRequestId == other.mintRequestId &&
           keysetId == other.keysetId &&
           expirationTimestamp == other.expirationTimestamp &&
-          discountedSum == other.discountedSum &&
+          discountedAmount == other.discountedAmount &&
           proofs == other.proofs &&
           proofsSpent == other.proofsSpent;
 }
