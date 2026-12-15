@@ -1,6 +1,6 @@
 // Build hook: compiles crates/bcr-ebill-flutter-ffi into the code asset the
-// generated bindings load, or downloads its signed precompiled binary. Flutter
-// runs it for every platform build; see docs/flutter.md "Precompiled binaries".
+// generated bindings load, or downloads its signed precompiled binary.
+// Flutter runs it when native asset inputs change. See docs/flutter.md.
 
 import 'dart:io';
 

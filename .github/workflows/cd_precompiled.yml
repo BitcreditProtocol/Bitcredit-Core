@@ -16,9 +16,8 @@ env:
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   # The build hook honours CARGO_TARGET_DIR; keep it where rust-cache looks.
   CARGO_TARGET_DIR: ${{ github.workspace }}/target
-  # Flutter's default ndkVersion (FlutterExtension.kt, Flutter 3.50), so
-  # precompiled and locally built binaries use the same NDK. The Android step
-  # installs it, since runner images drop older NDKs.
+  # Pin Flutter 3.50's default NDK for release builds. The Android step
+  # installs it because runner images drop older NDKs.
   ANDROID_NDK_VERSION: "28.2.13676358"
 
 jobs:

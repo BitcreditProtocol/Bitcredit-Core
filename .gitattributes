@@ -2,6 +2,5 @@ lib/src/rust/** linguist-generated=true
 crates/bcr-ebill-flutter-ffi/src/frb_generated.rs linguist-generated=true
 *.sql text eol=lf
 
-# Keep the Flutter example out of language detection.
-# Otherwise Code Quality analyses Ruby and Kotlin and fails (#1030).
+# Keep the Flutter example's Kotlin sources out of Code Quality (#1030).
 example/** linguist-detectable=false
