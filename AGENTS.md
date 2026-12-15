@@ -29,6 +29,7 @@ Full gate before every PR; the workspace suite is one command:
 just check     # Flutter/Dart codegen, fmt --check, cargo check, cargo test --all,
                # clippy --all-targets --all-features -D warnings, cargo deny check
 just flutter   # regenerate Dart/flutter_rust_bridge bindings only
+(cd tool && dart pub get --enforce-lockfile && dart test)  # Build-hook regression tests
 ```
 
 Needs Flutter, `flutter_rust_bridge_codegen` and `cargo-deny` on PATH
