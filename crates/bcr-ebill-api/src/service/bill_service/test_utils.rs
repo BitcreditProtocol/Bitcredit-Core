@@ -19,7 +19,14 @@ use crate::{
     },
 };
 use bcr_common::{core::amount::Amount, ecash::DEFAULT_CURRENCY_UNIT};
-use bcr_ebill_core::protocol::{Sha256Hash, blockchain::BlockchainType, event::EventType};
+use bcr_ebill_core::protocol::{
+    Sha256Hash,
+    blockchain::{
+        Block, BlockchainType,
+        bill::{BillOpCode, payload_v2::BillIssueBlockDataV2},
+    },
+    event::EventType,
+};
 use bcr_ebill_core::{
     application::bill::{
         BillAcceptState, BillAcceptanceStatus, BillCallerActions, BillData, BillMintState,
@@ -211,11 +218,36 @@ pub fn get_genesis_chain(bill: Option<BitcreditBill>) -> BillBlockchain {
     .unwrap()
 }
 
+pub fn get_v2_genesis_chain(bill: BitcreditBill) -> BillBlockchain {
+    let timestamp = test_ts() - 15;
+    let issue =
+        BillIssueBlockDataV2::try_from_bill(bill, None, timestamp, signed_identity_proof_test())
+            .unwrap();
+    BillBlockchain::new(
+        &issue,
+        get_baseline_identity().key_pair,
+        None,
+        bill_keys(),
+        timestamp,
+    )
+    .unwrap()
+}
+
 pub fn expect_successful_bill_action_transaction(ctx: &mut MockBillContext, with_company: bool) {
     ctx.transaction_mgr
         .expect_begin()
         .once()
         .return_once(move || Ok(successful_bill_action_transaction(with_company)));
+}
+
+pub fn expect_successful_bill_completion_transaction(
+    ctx: &mut MockBillContext,
+    op_code: BillOpCode,
+) {
+    ctx.transaction_mgr
+        .expect_begin()
+        .once()
+        .return_once(move || Ok(successful_bill_transaction(false, 1, false, Some(op_code))));
 }
 
 pub fn expect_successful_bill_issue_transaction(ctx: &mut MockBillContext, with_company: bool) {
@@ -240,6 +272,7 @@ fn successful_bill_transaction(
     with_company: bool,
     steps: usize,
     issuing: bool,
+    expected_op: Option<BillOpCode>,
 ) -> Box<dyn PersistenceTransactionApi> {
     let mut tx = MockPersistenceTransactionApiMock::new();
     tx.expect_append_identity_blocks()
@@ -254,8 +287,18 @@ fn successful_bill_transaction(
     } else {
         tx.expect_append_company_blocks().never();
     }
+
     tx.expect_append_bill_blocks()
-        .withf(move |_, expected, blocks| expected.is_none() == issuing && blocks.len() == steps)
+        .withf(move |_, expected, blocks| {
+            expected.is_none() == issuing
+                && blocks.len() == steps
+                && blocks
+                    .iter()
+                    .all(|block| matches!(block.payload_version(), Ok(2)))
+                && expected_op
+                    .as_ref()
+                    .is_none_or(|op| blocks.len() == 1 && blocks[0].op_code() == op)
+        })
         .returning(|_, _, _| Ok(()))
         .once();
 
@@ -297,33 +340,24 @@ fn successful_bill_transaction(
 pub fn successful_bill_action_transaction(
     with_company: bool,
 ) -> Box<dyn PersistenceTransactionApi> {
-    successful_bill_transaction(with_company, 1, false)
+    successful_bill_transaction(with_company, 1, false, None)
 }
 
 pub fn successful_bill_issue_transaction(with_company: bool) -> Box<dyn PersistenceTransactionApi> {
-    successful_bill_transaction(with_company, 1, true)
+    successful_bill_transaction(with_company, 1, true, None)
 }
 
 pub fn successful_bill_issue_transaction_steps(
     with_company: bool,
     steps: usize,
 ) -> Box<dyn PersistenceTransactionApi> {
-    successful_bill_transaction(with_company, steps, true)
+    successful_bill_transaction(with_company, steps, true, None)
 }
 
-pub fn get_service(mut ctx: MockBillContext) -> BillService {
-    let mut bitcoin_client = MockBitcoinClientApi::new();
-    bitcoin_client
-        .expect_check_payment_for_address()
-        .returning(|_, _| {
-            Ok(PaymentState::PaidConfirmed(PaidData {
-                block_time: test_ts(),
-                block_hash: "000000000061ad7b0d52af77e5a9dbcdc421bf00e93992259f16b2cf2693c4b1"
-                    .into(),
-                confirmations: 7,
-                tx_id: "80e4dc03b2ea934c97e265fa1855eba5c02788cb269e3f43a8e9a7bb0e114e2c".into(),
-            }))
-        });
+pub fn get_service_with_bitcoin_client(
+    mut ctx: MockBillContext,
+    bitcoin_client: MockBitcoinClientApi,
+) -> BillService {
     ctx.transport_service
         .expect_ensure_publish_ready()
         .returning(|| Ok(()));
@@ -458,6 +492,22 @@ pub fn get_service(mut ctx: MockBillContext) -> BillService {
         Arc::new(ctx.nostr_contact_store),
         Arc::new(ctx.transaction_mgr),
     )
+}
+
+pub fn get_service(ctx: MockBillContext) -> BillService {
+    let mut bitcoin_client = MockBitcoinClientApi::new();
+    bitcoin_client
+        .expect_check_payment_for_address()
+        .returning(|_, _| {
+            Ok(PaymentState::PaidConfirmed(PaidData {
+                block_time: test_ts(),
+                block_hash: "000000000061ad7b0d52af77e5a9dbcdc421bf00e93992259f16b2cf2693c4b1"
+                    .into(),
+                confirmations: 7,
+                tx_id: "80e4dc03b2ea934c97e265fa1855eba5c02788cb269e3f43a8e9a7bb0e114e2c".into(),
+            }))
+        });
+    get_service_with_bitcoin_client(ctx, bitcoin_client)
 }
 
 pub fn get_ctx() -> MockBillContext {

@@ -1,12 +1,13 @@
 use super::*;
 use crate::{
-    external::mint::QuoteStatusReply,
+    external::{bitcoin::MockBitcoinClientApi, mint::QuoteStatusReply},
     service::{
         bill_service::test_utils::{
-            MockBillContext, expect_prepared_bill_public_events,
+            MockBillContext, bill_keys, expect_prepared_bill_public_events,
             expect_prepared_bill_public_events_with_options,
             expect_successful_bill_action_transaction, expect_successful_bill_issue_transaction,
-            expect_successful_bill_issue_transaction_steps, safe_deadline_ts,
+            expect_successful_bill_issue_transaction_steps, get_service_with_bitcoin_client,
+            get_v2_genesis_chain, safe_deadline_ts,
         },
         company_service::tests::{
             get_baseline_company, get_baseline_company_data, get_valid_company_chain,
@@ -22,10 +23,19 @@ use crate::{
     },
     util::get_uuid_v4,
 };
+use bcr_common::rust_decimal::Decimal;
 use bcr_common::{
     cashu::nut02 as cdk02,
     core::amount::Amount,
     ecash::{self, DEFAULT_CURRENCY_UNIT},
+};
+use bcr_ebill_core::{application::bill::PaidData, protocol::event::BillEventType};
+use bcr_ebill_core::{
+    application::bill::PaymentState,
+    protocol::{
+        blockchain::bill::payload_v2::{BillPaymentBlockDataV2, BillRequestToPayBlockDataV2},
+        money::ExchangeRate,
+    },
 };
 use bcr_ebill_core::{
     application::{
@@ -71,12 +81,222 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
+use test_utils::expect_successful_bill_completion_transaction;
 use test_utils::{
     accept_block, get_baseline_bill, get_baseline_cached_bill, get_baseline_identity, get_ctx,
     get_genesis_chain, get_service, offer_to_sell_block, recourse_block, reject_accept_block,
     reject_buy_block, reject_recourse_block, reject_to_pay_block, request_to_accept_block,
     request_to_pay_block, request_to_recourse_block, sell_block,
 };
+
+fn usd_amount(amount: u64) -> Amount {
+    Amount {
+        amount,
+        unit: ecash::CurrencyUnit::new("usd").unwrap(),
+    }
+}
+
+fn usd_rate() -> ExchangeRate {
+    ExchangeRate {
+        rate: Decimal::new(1_005_005, 3),
+        base: ecash::CurrencyUnit::new("usd").unwrap(),
+        quote: DEFAULT_CURRENCY_UNIT,
+    }
+}
+
+async fn assert_payment_checked(chain: BillBlockchain, expected_sats: u64) {
+    let paid_data = PaidData {
+        block_time: chain.get_latest_block().timestamp,
+        block_hash: "000000000061ad7b0d52af77e5a9dbcdc421bf00e93992259f16b2cf2693c4b1".into(),
+        confirmations: 7,
+        tx_id: "80e4dc03b2ea934c97e265fa1855eba5c02788cb269e3f43a8e9a7bb0e114e2c".into(),
+    };
+    let mut unconfirmed_data = paid_data.clone();
+    unconfirmed_data.confirmations = 1;
+    for state in [
+        PaymentState::NotFound,
+        PaymentState::PaidUnconfirmed(unconfirmed_data),
+        PaymentState::PaidConfirmed(paid_data),
+    ] {
+        assert_payment_checked_with_state(chain.clone(), expected_sats, state).await;
+    }
+}
+
+async fn assert_payment_checked_with_state(
+    chain: BillBlockchain,
+    expected_sats: u64,
+    payment_state: PaymentState,
+) {
+    let bill_id = chain.get_first_block().bill_id.clone();
+    let latest = chain.get_latest_block();
+    let block_id = latest.id();
+    let op_code = latest.op_code().clone();
+    let timestamp = latest.timestamp;
+
+    let confirmed = matches!(&payment_state, PaymentState::PaidConfirmed(_));
+    let issue = chain.get_first_version_bill(&bill_keys()).unwrap();
+    let parties = chain.get_bill_parties(&bill_keys(), &issue).unwrap();
+    let holder = parties
+        .endorsee
+        .as_ref()
+        .map(|endorsee| endorsee.node_id())
+        .unwrap_or_else(|| parties.payee.node_id());
+    let face_amount = issue.amount;
+
+    let instruction = chain
+        .get_payment_instruction(block_id, &bill_keys())
+        .unwrap();
+    let expected_address = instruction.payment_address.clone();
+    assert_eq!(
+        instruction.settlement_amount,
+        sat_amount_test(expected_sats),
+    );
+    let mut ctx = get_ctx();
+    ctx.bill_blockchain_store
+        .expect_get_chain()
+        .returning(move |_| Ok(chain.clone()));
+    ctx.bill_store
+        .expect_invalidate_bill_in_cache()
+        .once()
+        .returning(|_| Ok(()));
+    let mut bitcoin_client = MockBitcoinClientApi::new();
+    let returned_state = payment_state.clone();
+    bitcoin_client
+        .expect_check_payment_for_address()
+        .once()
+        .withf(move |address, amount| {
+            address == &expected_address && *amount == bitcoin::Amount::from_sat(expected_sats)
+        })
+        .returning(move |_, _| Ok(returned_state.clone()));
+    let initial_state = if payment_state == PaymentState::NotFound {
+        None
+    } else {
+        Some(PaymentState::NotFound)
+    };
+
+    let persisted_state = Arc::new(Mutex::new(initial_state));
+    let read_state = persisted_state.clone();
+    let expected_state = payment_state.clone();
+    match &op_code {
+        BillOpCode::RequestToPay => {
+            ctx.bill_store
+                .expect_get_payment_state()
+                .returning(move |_| Ok(read_state.lock().unwrap().clone()));
+            ctx.bill_store
+                .expect_set_payment_state()
+                .once()
+                .withf(move |_, state| *state == expected_state)
+                .returning(move |_, state| {
+                    *persisted_state.lock().unwrap() = Some(state.clone());
+
+                    Ok(())
+                });
+        }
+        BillOpCode::OfferToSell => {
+            ctx.bill_store
+                .expect_get_offer_to_sell_payment_state()
+                .returning(move |_, _| Ok(read_state.lock().unwrap().clone()));
+
+            ctx.bill_store
+                .expect_set_offer_to_sell_payment_state()
+                .once()
+                .withf(move |_, id, state| *id == block_id && *state == expected_state)
+                .returning(move |_, _, state| {
+                    *persisted_state.lock().unwrap() = Some(state.clone());
+
+                    Ok(())
+                });
+        }
+        BillOpCode::RequestRecourse => {
+            ctx.bill_store
+                .expect_get_recourse_payment_state()
+                .returning(move |_, _| Ok(read_state.lock().unwrap().clone()));
+
+            ctx.bill_store
+                .expect_set_recourse_payment_state()
+                .once()
+                .withf(move |_, id, state| *id == block_id && *state == expected_state)
+                .returning(move |_, _, state| {
+                    *persisted_state.lock().unwrap() = Some(state.clone());
+
+                    Ok(())
+                });
+        }
+        _ => panic!("Expected a payment request"),
+    }
+    let completion = match (&op_code, confirmed) {
+        (BillOpCode::OfferToSell, true) => Some(BillOpCode::Sell),
+        (BillOpCode::RequestRecourse, true) => Some(BillOpCode::Recourse),
+        _ => None,
+    };
+    if let Some(completion) = completion {
+        ctx.identity_store
+            .expect_get_email_confirmations()
+            .returning(|| Ok(vec![signed_identity_proof_test()]));
+        expect_populates_identity_block(&mut ctx);
+        expect_successful_bill_completion_transaction(&mut ctx, completion);
+    } else {
+        ctx.transaction_mgr.expect_begin().never();
+    }
+
+    let expected_event = match &op_code {
+        BillOpCode::RequestToPay => BillEventType::BillPaid,
+        BillOpCode::OfferToSell => BillEventType::BillSold,
+        BillOpCode::RequestRecourse => BillEventType::BillRecoursePaid,
+        _ => unreachable!(),
+    };
+    let notification_bill_id = bill_id.clone();
+    let holder_clone = holder.clone();
+    ctx.transport_service
+        .expect_on_notification_transport(move |t| {
+            t.expect_get_active_bill_notification().returning(|_| None);
+            t.expect_send_email_notification()
+                .times(0..)
+                .returning(|_, _, _| ());
+            if confirmed {
+                let nbi_clone = notification_bill_id.clone();
+                let hc = holder_clone.clone();
+                let ee = expected_event.clone();
+                t.expect_create_local_bill_notification()
+                    .once()
+                    .withf(move |recipient, id, event, action, amount| {
+                        recipient == &hc
+                            && id == &nbi_clone
+                            && *event == ee
+                            && *action == Some(ActionType::CheckBill)
+                            && *amount == Some(face_amount)
+                    })
+                    .returning(|_, _, _, _, _| Ok(()));
+            } else {
+                t.expect_create_local_bill_notification().never();
+            }
+        });
+
+    let service = get_service_with_bitcoin_client(ctx, bitcoin_client);
+    let identity = get_baseline_identity();
+    match op_code {
+        BillOpCode::RequestToPay => {
+            service
+                .check_bill_payment(&bill_id, &identity.identity)
+                .await
+                .unwrap();
+        }
+        BillOpCode::OfferToSell => {
+            service
+                .check_bill_offer_to_sell_payment(&bill_id, &identity, timestamp)
+                .await
+                .unwrap();
+        }
+        BillOpCode::RequestRecourse => {
+            service
+                .check_bill_in_recourse_payment(&bill_id, &identity, timestamp)
+                .await
+                .unwrap();
+        }
+
+        _ => unreachable!(),
+    }
+}
 
 #[tokio::test]
 async fn get_bill_balances_baseline() {
@@ -554,6 +774,11 @@ async fn issue_bill_baseline_anon() {
 
 #[tokio::test]
 async fn issue_bill_with_auto_accept_queues_both_blocks() {
+    issue_bill_with_auto_accept_for_amount(sat_amount_test(1500)).await;
+    issue_bill_with_auto_accept_for_amount(usd_amount(10_000)).await;
+}
+
+async fn issue_bill_with_auto_accept_for_amount(amount: Amount) {
     let mut ctx = get_ctx();
     ctx.identity_store
         .expect_get_email_confirmations()
@@ -576,10 +801,7 @@ async fn issue_bill_with_auto_accept_queues_both_blocks() {
             maturity_date: Date::new("2030-04-01").unwrap(),
             drawee: drawer.identity.node_id.clone(),
             payee: NodeId::new(BcrKeys::new().pub_key(), bitcoin::Network::Testnet),
-            amount: Amount {
-                amount: 100,
-                unit: DEFAULT_CURRENCY_UNIT,
-            },
+            amount,
             country_of_payment: Country::AT,
             city_of_payment: City::new("Vienna").unwrap(),
             file_upload_ids: vec![],
@@ -593,6 +815,7 @@ async fn issue_bill_with_auto_accept_queues_both_blocks() {
         .await
         .unwrap();
     assert!(!bill.id.to_string().is_empty());
+    assert_eq!(bill.amount, amount);
 }
 
 #[tokio::test]
@@ -2821,7 +3044,7 @@ async fn accept_bill_fails_if_already_accepted() {
 }
 
 #[tokio::test]
-async fn request_pay_baseline() {
+async fn request_to_pay_baseline() {
     let mut ctx = get_ctx();
     let identity = get_baseline_identity();
     let mut bill = get_baseline_bill(&bill_id_test());
@@ -2859,6 +3082,56 @@ async fn request_pay_baseline() {
     assert!(res.is_ok());
     assert!(res.as_ref().unwrap().blocks().len() == 2);
     assert!(res.unwrap().blocks()[1].op_code == BillOpCode::RequestToPay);
+}
+
+#[tokio::test]
+async fn request_to_pay_fiat() {
+    let mut ctx = get_ctx();
+    let identity = get_baseline_identity();
+    let mut bill = get_baseline_bill(&bill_id_test());
+    bill.amount = usd_amount(10_000);
+    bill.maturity_date = Date::new("2022-11-12").unwrap(); // maturity date has to be in the past
+    bill.payee = BillParticipant::Ident(bill_identified_participant_only_node_id(
+        identity.identity.node_id.clone(),
+    ));
+    ctx.bill_store.expect_is_paid().returning(|_| Ok(false));
+    ctx.bill_blockchain_store
+        .expect_get_chain()
+        .returning(move |_| Ok(get_v2_genesis_chain(bill.clone())));
+    ctx.identity_store
+        .expect_get_email_confirmations()
+        .returning(|| Ok(vec![signed_identity_proof_test()]));
+
+    expect_successful_bill_action_transaction(&mut ctx, false);
+    // Populates identity block
+    expect_populates_identity_block(&mut ctx);
+
+    let service = get_service(ctx);
+
+    let res = service
+        .execute_bill_action(
+            &bill_id_test(),
+            BillAction::RequestToPay(usd_rate(), safe_deadline_ts(PAYMENT_DEADLINE_SECONDS), None),
+            &BillParticipant::Ident(BillIdentParticipant::new(identity.identity.clone()).unwrap()),
+            &identity.key_pair,
+            test_ts(),
+        )
+        .await;
+
+    assert!(res.is_ok());
+    assert!(res.as_ref().unwrap().blocks().len() == 2);
+
+    let chain = res.unwrap();
+    let request = chain.get_latest_block();
+    assert_eq!(request.payload_version().unwrap(), 2,);
+    assert_eq!(request.op_code(), &BillOpCode::RequestToPay,);
+    let instruction = chain
+        .get_payment_instruction(request.id(), &bill_keys())
+        .unwrap();
+    assert_eq!(instruction.rated_amount.amount(), usd_amount(10_000),);
+    assert_eq!(instruction.rated_amount.rate(), usd_rate(),);
+    assert_eq!(instruction.settlement_amount, sat_amount_test(100_501),);
+    assert_payment_checked(chain, 100_501).await;
 }
 
 #[tokio::test]
@@ -3214,6 +3487,63 @@ async fn offer_to_sell_bitcredit_bill_baseline() {
     assert!(res.is_ok());
     assert!(res.as_ref().unwrap().blocks().len() == 2);
     assert!(res.unwrap().blocks()[1].op_code == BillOpCode::OfferToSell);
+}
+
+#[tokio::test]
+async fn offer_to_sell_fiat() {
+    let mut ctx = get_ctx();
+    let identity = get_baseline_identity();
+    let mut bill = get_baseline_bill(&bill_id_test());
+    bill.amount = usd_amount(10_000);
+    bill.payee = BillParticipant::Ident(bill_identified_participant_only_node_id(
+        identity.identity.node_id.clone(),
+    ));
+    ctx.bill_blockchain_store
+        .expect_get_chain()
+        .returning(move |_| Ok(get_v2_genesis_chain(bill.clone())));
+    ctx.identity_store
+        .expect_get_email_confirmations()
+        .returning(|| Ok(vec![signed_identity_proof_test()]));
+
+    expect_successful_bill_action_transaction(&mut ctx, false);
+    // Populates identity block
+    expect_populates_identity_block(&mut ctx);
+
+    let service = get_service(ctx);
+
+    let res = service
+        .execute_bill_action(
+            &bill_id_test(),
+            BillAction::OfferToSell(
+                BillParticipant::Ident(bill_identified_participant_only_node_id(NodeId::new(
+                    BcrKeys::new().pub_key(),
+                    bitcoin::Network::Testnet,
+                ))),
+                usd_amount(9500).to_rate(usd_rate()).unwrap(),
+                safe_deadline_ts(DAY_IN_SECS),
+            ),
+            &BillParticipant::Ident(BillIdentParticipant::new(identity.identity.clone()).unwrap()),
+            &identity.key_pair,
+            test_ts(),
+        )
+        .await;
+    assert!(res.is_ok());
+    assert!(res.as_ref().unwrap().blocks().len() == 2);
+
+    let chain = res.unwrap();
+    let offer = chain.get_latest_block();
+    assert_eq!(offer.payload_version().unwrap(), 2,);
+    let instruction = chain
+        .get_payment_instruction(offer.id(), &bill_keys())
+        .unwrap();
+    assert_eq!(instruction.rated_amount.amount(), usd_amount(9500),);
+    assert_eq!(instruction.rated_amount.rate(), usd_rate(),);
+    assert_eq!(instruction.settlement_amount, sat_amount_test(95_476),);
+    assert_eq!(
+        chain.get_first_version_bill(&bill_keys()).unwrap().amount,
+        usd_amount(10_000),
+    );
+    assert_payment_checked(chain, 95_476).await;
 }
 
 #[tokio::test]
@@ -6484,6 +6814,129 @@ async fn request_recourse_payment_baseline() {
 }
 
 #[tokio::test]
+async fn request_recourse_payment_fiat() {
+    let mut ctx = get_ctx();
+    let identity = get_baseline_identity();
+    let mut bill = get_baseline_bill(&bill_id_test());
+    bill.amount = usd_amount(10_000);
+    bill.drawee = bill_identified_participant_only_node_id(NodeId::new(
+        BcrKeys::new().pub_key(),
+        bitcoin::Network::Testnet,
+    ));
+    let payee = bill_identified_participant_only_node_id(NodeId::new(
+        BcrKeys::new().pub_key(),
+        bitcoin::Network::Testnet,
+    ));
+    bill.payee = BillParticipant::Ident(payee.clone());
+    let recoursee = payee.clone();
+    let endorsee_caller = BillIdentParticipant::new(identity.identity.clone()).unwrap();
+
+    ctx.bill_store.expect_is_paid().returning(|_| Ok(false));
+    ctx.bill_blockchain_store
+        .expect_get_chain()
+        .returning(move |_| {
+            let mut chain = get_v2_genesis_chain(bill.clone());
+            let endorse_block = BillBlock::create_legacy_block_for_endorse(
+                bill_id_test(),
+                chain.get_latest_block(),
+                &BillEndorseBlockData {
+                    endorser: bill.payee.clone().into(),
+                    endorsee: BillParticipantBlockData::Ident(endorsee_caller.clone().into()),
+                    signatory: None,
+                    signing_timestamp: test_ts() - 1,
+                    signing_address: Some(empty_address()),
+                    signer_identity_proof: Some(signed_identity_proof_test().into()),
+                },
+                &BcrKeys::new(),
+                None,
+                &BcrKeys::from_private_key(&private_key_test()),
+                test_ts() - 1,
+            )
+            .unwrap();
+            chain.try_add_block(endorse_block);
+            let req_to_pay = BillBlock::create_block_for_request_to_pay(
+                bill_id_test(),
+                chain.get_latest_block(),
+                &BillRequestToPayBlockDataV2 {
+                    requester: bill.payee.clone().into(),
+                    payment_data: BillPaymentBlockDataV2::new(
+                        bill.amount,
+                        usd_rate(),
+                        valid_payment_address_testnet(),
+                        test_ts() - 1 + 2 * PAYMENT_DEADLINE_SECONDS,
+                    )
+                    .unwrap(),
+                    signatory: None,
+                    signing_timestamp: test_ts() - 1,
+                    signing_address: Some(empty_address()),
+                    signer_identity_proof: Some(signed_identity_proof_test().into()),
+                    files: Vec::new(),
+                },
+                &BcrKeys::new(),
+                None,
+                &BcrKeys::from_private_key(&private_key_test()),
+                test_ts() - 1,
+            )
+            .unwrap();
+            chain.try_add_block(req_to_pay);
+            let reject_pay = BillBlock::create_legacy_block_for_reject_to_pay(
+                bill_id_test(),
+                chain.get_latest_block(),
+                &BillRejectBlockData {
+                    rejecter: bill.drawee.clone().into(),
+                    signatory: None,
+                    signing_timestamp: test_ts() - 1,
+                    signing_address: empty_address(),
+                    signer_identity_proof: signed_identity_proof_test().into(),
+                },
+                &BcrKeys::new(),
+                None,
+                &BcrKeys::from_private_key(&private_key_test()),
+                test_ts() - 1,
+            )
+            .unwrap();
+            chain.try_add_block(reject_pay);
+            Ok(chain)
+        });
+    ctx.identity_store
+        .expect_get_email_confirmations()
+        .returning(|| Ok(vec![signed_identity_proof_test()]));
+
+    expect_successful_bill_action_transaction(&mut ctx, false);
+    // Populates identity block
+    expect_populates_identity_block(&mut ctx);
+
+    let service = get_service(ctx);
+
+    let res = service
+        .execute_bill_action(
+            &bill_id_test(),
+            BillAction::RequestRecourse(
+                recoursee,
+                RecourseReason::Pay(usd_amount(8000)),
+                usd_rate(),
+                safe_deadline_ts(RECOURSE_DEADLINE_SECONDS),
+            ),
+            &BillParticipant::Ident(BillIdentParticipant::new(identity.identity.clone()).unwrap()),
+            &identity.key_pair,
+            test_ts(),
+        )
+        .await;
+    assert!(res.is_ok());
+    assert!(res.as_ref().unwrap().blocks().len() == 5);
+
+    let chain = res.unwrap();
+    let request = chain.get_latest_block();
+    assert_eq!(request.payload_version().unwrap(), 2,);
+    let instruction = chain
+        .get_payment_instruction(request.id(), &bill_keys())
+        .unwrap();
+    assert_eq!(instruction.rated_amount.amount(), usd_amount(8000),);
+    assert_eq!(instruction.settlement_amount, sat_amount_test(80_401),);
+    assert_payment_checked(chain, 80_401).await;
+}
+
+#[tokio::test]
 async fn recourse_bitcredit_bill_baseline() {
     let mut ctx = get_ctx();
     let identity = get_baseline_identity();
@@ -8040,4 +8493,20 @@ async fn get_local_bill_chain_baseline() {
         .await;
     assert!(res.is_ok());
     assert_eq!(res.as_ref().unwrap().blocks(), chain.blocks());
+}
+
+#[tokio::test]
+async fn acceptance_legacy_payment_uses_issue_amount() {
+    let mut bill = get_baseline_bill(&bill_id_test());
+    bill.amount = sat_amount_test(1500);
+    let mut chain = get_genesis_chain(Some(bill));
+    let request = request_to_pay_block(&bill_id_test(), chain.get_latest_block(), None);
+    assert_eq!(request.payload_version().unwrap(), 1,);
+    assert!(chain.try_add_block(request));
+    let latest = chain.get_latest_block();
+    let instruction = chain
+        .get_payment_instruction(latest.id(), &bill_keys())
+        .unwrap();
+    assert_eq!(instruction.settlement_amount, sat_amount_test(1500),);
+    assert_payment_checked(chain, 1500).await;
 }

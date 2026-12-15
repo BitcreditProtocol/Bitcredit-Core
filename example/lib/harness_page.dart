@@ -991,7 +991,7 @@ class _HarnessPageState extends State<HarnessPage> {
           offerToSellPayload: bill_data.OfferToSellBitcreditBillPayload(
             buyer: _required(_billEndorseeNodeId, 'Buyer node ID'),
             billId: _required(_billId, 'Bill ID'),
-            ratedAmount: money_data.RatedAmountFfi(amount: money_data.AmountFfi(amount: BigInt.parse(_required(_actionSum, 'Action sum')), unit: _currency.text.trim()), rate: money_data.ExchangeRateFfi(rate: '1.0', base: _currency.text.trim(), quote: _currency.text.trim())),
+            ratedAmount: money_data.RatedAmountFfi(amount: money_data.AmountFfi(amount: BigInt.parse(_required(_actionSum, 'Action sum')), unit: _currency.text.trim()), rate: money_data.ExchangeRateFfi(rate: _required(_exchangeRate, 'Exchange Rate'), base: _currency.text.trim(), quote: 'sat')),
             buyingDeadline: _deadline(),
           ),
         );
@@ -1002,7 +1002,7 @@ class _HarnessPageState extends State<HarnessPage> {
           offerToSellPayload: bill_data.OfferToSellBitcreditBillPayload(
             buyer: _required(_billEndorseeNodeId, 'Buyer node ID'),
             billId: _required(_billId, 'Bill ID'),
-            ratedAmount: money_data.RatedAmountFfi(amount: money_data.AmountFfi(amount: BigInt.parse(_required(_actionSum, 'Action sum')), unit: _currency.text.trim()), rate: money_data.ExchangeRateFfi(rate: '1.0', base: _currency.text.trim(), quote: _currency.text.trim())),
+            ratedAmount: money_data.RatedAmountFfi(amount: money_data.AmountFfi(amount: BigInt.parse(_required(_actionSum, 'Action sum')), unit: _currency.text.trim()), rate: money_data.ExchangeRateFfi(rate: _required(_exchangeRate, 'Exchange Rate'), base: _currency.text.trim(), quote: 'sat')),
             buyingDeadline: _deadline(),
           ),
         );
@@ -1013,7 +1013,7 @@ class _HarnessPageState extends State<HarnessPage> {
           requestRecoursePayload: bill_data.RequestRecourseForAcceptancePayload(
             billId: _required(_billId, 'Bill ID'),
             recoursee: _required(_billEndorseeNodeId, 'Recoursee node ID'),
-            exchangeRate: money_data.ExchangeRateFfi(rate: '1.0', base: _currency.text.trim(), quote: _currency.text.trim()),
+            exchangeRate: money_data.ExchangeRateFfi(rate: _required(_exchangeRate, 'Exchange Rate'), base: _currency.text.trim(), quote: 'sat'),
             recourseDeadline: _deadline(),
           ),
         );
@@ -1025,7 +1025,7 @@ class _HarnessPageState extends State<HarnessPage> {
             billId: _required(_billId, 'Bill ID'),
             recoursee: _required(_billEndorseeNodeId, 'Recoursee node ID'),
             amount: money_data.AmountFfi(amount: BigInt.parse(_required(_actionSum, 'Action sum')), unit: _currency.text.trim()),
-            exchangeRate: money_data.ExchangeRateFfi(rate: '1.0', base: _currency.text.trim(), quote: _currency.text.trim()),
+            exchangeRate: money_data.ExchangeRateFfi(rate: _required(_exchangeRate, 'Exchange Rate'), base: _currency.text.trim(), quote: 'sat'),
             recourseDeadline: _deadline(),
           ),
         );
@@ -1114,7 +1114,7 @@ class _HarnessPageState extends State<HarnessPage> {
         await bill_api.requestToPayAsMint(
           requestToPayBillPayload: bill_data.RequestToPayAsMintBitcreditBillPayload(
             billId: _required(_billId, 'Bill ID'),
-            exchangeRate: money_data.ExchangeRateFfi(rate: '1.0', base: _currency.text.trim(), quote: _currency.text.trim()),
+            exchangeRate: money_data.ExchangeRateFfi(rate: _required(_exchangeRate, 'Exchange Rate'), base: _currency.text.trim(), quote: 'sat'),
             paymentDeadline: _deadline(),
             paymentAddress: _required(_mintPaymentAddress, 'Mint payment BTC address'),
           ),

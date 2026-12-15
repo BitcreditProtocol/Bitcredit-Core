@@ -1107,13 +1107,36 @@ impl BillChainEventProcessor {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::handler::public_chain_helpers::EventContainer;
+    use crate::{
+        handler::{
+            IncomingChainDependency, MockNostrContactProcessorApi,
+            test_utils::{
+                MockBillChainStore, MockBillStore, MockMintClient, MockNostrChainEventStore,
+                MockPersistenceTransactionApiMock, MockTransactionManagerApiMock, bill_id_test,
+                empty_address, get_baseline_bill, get_baseline_identity, get_bill_keys,
+                get_genesis_chain, get_test_bitcredit_bill, node_id_test_other, private_key_test,
+                transaction_manager_with,
+            },
+        },
+        test_utils::{
+            MockFileReferenceStore, MockNotificationJsonTransport, signed_identity_proof_test,
+            test_cfg, valid_payment_address_testnet,
+        },
+        transport::create_public_chain_event,
+    };
     use bcr_common::core::NodeId;
+    use bcr_common::rust_decimal::Decimal;
+    use bcr_ebill_core::protocol::SumV1;
     use bcr_ebill_core::protocol::blockchain::bill::block::{
         BillAnonParticipantBlockData, BillMintBlockData, BillPaymentBlockData,
         BillRequestToPayBlockData,
     };
+    use bcr_ebill_core::protocol::blockchain::bill::payload_v2::BillPaymentBlockDataV2;
     use bcr_ebill_core::protocol::constants::PAYMENT_DEADLINE_SECONDS;
     use bcr_ebill_core::protocol::money::legacy_sat_sum_for_write;
+    use bcr_ebill_core::protocol::money::{Amount, CurrencyUnit, ExchangeRate, sat_identity_rate};
     use bcr_ebill_core::protocol::{
         File, Name, Sha256Hash, Timestamp,
         blockchain::bill::{
@@ -1133,27 +1156,6 @@ mod tests {
     use mockall::predicate::eq;
     use nostr::event::FinalizeEvent;
     use std::str::FromStr;
-
-    use crate::handler::public_chain_helpers::EventContainer;
-    use crate::{
-        handler::{
-            IncomingChainDependency, MockNostrContactProcessorApi,
-            test_utils::{
-                MockBillChainStore, MockBillStore, MockMintClient, MockNostrChainEventStore,
-                MockPersistenceTransactionApiMock, MockTransactionManagerApiMock, bill_id_test,
-                empty_address, get_baseline_bill, get_baseline_identity, get_bill_keys,
-                get_genesis_chain, get_test_bitcredit_bill, node_id_test_other, private_key_test,
-                transaction_manager_with,
-            },
-        },
-        test_utils::{
-            MockFileReferenceStore, MockNotificationJsonTransport, signed_identity_proof_test,
-            test_cfg, valid_payment_address_testnet,
-        },
-        transport::create_public_chain_event,
-    };
-
-    use super::*;
 
     #[tokio::test]
     async fn test_validate_chain_event_and_sender_invalid_on_no_keys_or_chain() {
@@ -4459,5 +4461,226 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(result, IncomingChainApplyResult::AlreadyApplied,);
+    }
+
+    #[tokio::test]
+    async fn fiat_incoming_payment_validation() {
+        let keys = get_bill_keys();
+        let network = bitcoin::Network::Testnet;
+        let bill_id = BillId::new(keys.pub_key(), network);
+        let holder = BillIdentParticipant::new(get_baseline_identity().identity).unwrap();
+        let mut drawee = holder.clone();
+        drawee.node_id = node_id_test_other();
+        let mut bill = get_test_bitcredit_bill(&bill_id, &drawee, &holder, Some(&holder), None);
+        let usd = CurrencyUnit::new("usd").unwrap();
+        let sat = CurrencyUnit::new("sat").unwrap();
+        let face_amount = Amount {
+            amount: 10_000,
+            unit: usd,
+        };
+        bill.amount = face_amount;
+        let issue_timestamp = bill.issue_date.to_timestamp().start_of_day();
+        let timestamp = bill.maturity_date.to_timestamp().start_of_day();
+        let issue = BillIssueBlockDataV2::try_from_bill(
+            bill,
+            None,
+            issue_timestamp,
+            signed_identity_proof_test(),
+        )
+        .unwrap();
+        let chain =
+            BillBlockchain::new(&issue, keys.clone(), None, keys.clone(), issue_timestamp).unwrap();
+        let previous = chain.get_latest_block();
+        let next_id = BlockId::next_from_previous_block_id(&previous.id());
+        let tweak = btc::calculate_tweak_hash_for_payment_request(
+            BillOpCode::RequestToPay,
+            &next_id,
+            previous.hash(),
+        )
+        .unwrap();
+        let address =
+            btc::get_address_to_pay(&keys.pub_key(), &keys.pub_key(), &tweak, network).unwrap();
+        let rate = ExchangeRate {
+            rate: Decimal::new(1_005_005, 3),
+            base: usd,
+            quote: sat,
+        };
+        let deadline = timestamp + 2 * PAYMENT_DEADLINE_SECONDS;
+        let request = BillRequestToPayBlockDataV2 {
+            requester: BillParticipantBlockData::Ident(holder.clone().into()),
+            payment_data: BillPaymentBlockDataV2::new(face_amount, rate, address.clone(), deadline)
+                .unwrap(),
+            signatory: None,
+            signing_timestamp: timestamp,
+            signing_address: Some(holder.postal_address.clone()),
+            signer_identity_proof: Some(signed_identity_proof_test().into()),
+            files: Vec::new(),
+        };
+        let create = |data: &BillRequestToPayBlockDataV2| {
+            BillBlock::create_block_for_request_to_pay(
+                bill_id.clone(),
+                previous,
+                data,
+                &keys,
+                None,
+                &keys,
+                timestamp,
+            )
+            .unwrap()
+        };
+        let valid_block = create(&request);
+        let mut wrong_nominal = request.clone();
+        wrong_nominal.payment_data = BillPaymentBlockDataV2::new(
+            Amount {
+                amount: 5000,
+                unit: usd,
+            },
+            rate,
+            address.clone(),
+            deadline,
+        )
+        .unwrap();
+        let wrong_nominal_block = create(&wrong_nominal);
+        let mut wrong_currency = request.clone();
+        wrong_currency.payment_data = BillPaymentBlockDataV2::new(
+            Amount {
+                amount: 5000,
+                unit: sat,
+            },
+            sat_identity_rate(),
+            address.clone(),
+            deadline,
+        )
+        .unwrap();
+        let wrong_currency_block = create(&wrong_currency);
+        let mut wrong_settlement = request.clone();
+        wrong_settlement.payment_data.settlement_amount.amount -= 1;
+        let wrong_settlement_block = create(&wrong_settlement);
+        let legacy_request = BillRequestToPayBlockData {
+            requester: request.requester.clone(),
+            payment_data: BillPaymentBlockData {
+                sum: SumV1::new_sat(1500).unwrap(),
+                payment_address: address,
+                payment_deadline: deadline,
+            },
+            signatory: None,
+            signing_timestamp: timestamp,
+            signing_address: request.signing_address.clone(),
+            signer_identity_proof: request.signer_identity_proof.clone(),
+        };
+        let legacy_block = BillBlock::create_legacy_block_for_request_to_pay(
+            bill_id.clone(),
+            previous,
+            &legacy_request,
+            &keys,
+            None,
+            &keys,
+            timestamp,
+        )
+        .unwrap();
+
+        for block in [
+            &valid_block,
+            &wrong_nominal_block,
+            &wrong_currency_block,
+            &wrong_settlement_block,
+            &legacy_block,
+        ] {
+            assert!(block.validate_hash());
+            assert!(block.verify());
+
+            assert!(
+                block
+                    .try_validate_plaintext_hash(&keys.get_private_key(),)
+                    .unwrap()
+            );
+        }
+
+        for block in [
+            &valid_block,
+            &wrong_nominal_block,
+            &wrong_currency_block,
+            &legacy_block,
+        ] {
+            assert!(block.verify_and_get_signer(&keys).is_ok());
+        }
+
+        let (mut chain_store, mut bill_store, contact, transport, chain_event_store) =
+            create_mocks();
+        let chain_clone = chain.clone();
+        chain_store
+            .expect_get_chain()
+            .times(1)
+            .returning(move |_| Ok(chain_clone.clone()));
+        bill_store
+            .expect_is_paid()
+            .times(1)
+            .returning(|_| Ok(false));
+        let mint_client = MockMintClient::new();
+
+        let processor = BillChainEventProcessor::new(
+            Arc::new(chain_store),
+            Arc::new(bill_store),
+            Arc::new(MockFileReferenceStore::new()),
+            Arc::new(contact),
+            Arc::new(chain_event_store),
+            Arc::new(transport),
+            Arc::new(mint_client),
+            Arc::new(MockTransactionManagerApiMock::new()),
+            network,
+            Arc::new(test_cfg()),
+        );
+
+        let prepared = processor
+            .prepare_bill_issue(chain.get_first_block(), &keys)
+            .unwrap();
+
+        assert_eq!(prepared.bill_first_version.amount, face_amount,);
+
+        processor
+            .validate_block_for_chain(
+                &bill_id,
+                &chain,
+                &prepared.bill_first_version,
+                &keys,
+                &valid_block,
+                false,
+            )
+            .await
+            .unwrap();
+
+        for block in [
+            &wrong_nominal_block,
+            &wrong_currency_block,
+            &wrong_settlement_block,
+            &legacy_block,
+        ] {
+            let result = processor
+                .validate_block_for_chain(
+                    &bill_id,
+                    &chain,
+                    &prepared.bill_first_version,
+                    &keys,
+                    block,
+                    false,
+                )
+                .await;
+
+            assert!(
+                matches!(result, Err(Error::InvalidIncomingBlock(_)),),
+                "Unexpected validation result: {result:?}",
+            );
+        }
+
+        let selected = processor
+            .preferred_verified_branch(
+                &bill_id,
+                &[(0, wrong_nominal_block), (1, valid_block)],
+                &keys,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(selected, vec![1]);
     }
 }
