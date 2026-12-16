@@ -38,6 +38,8 @@
     * Legacy V1 ordinary payment requests retain their Issue-based settlement interpretation
      * V2 requests use an explicitly recorded SAT settlement amount
     * Bill issuance supports `sat` and `usd`
+* Fix a regression that made restoration slower with the new propagation
+    * Optimized restore to process private events in parallel, only handle nostr contacts once and not subscribe during restoration
 
 # 0.6.3
 
