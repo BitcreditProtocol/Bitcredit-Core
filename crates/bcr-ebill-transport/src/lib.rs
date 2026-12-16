@@ -441,14 +441,21 @@ pub async fn create_restore_account_service(
         node_id.clone(),
     );
 
-    let nostr_client = Arc::new(NostrClient::default(&nostr_config).await?);
+    let nostr_client = Arc::new(
+        NostrClient::default(&nostr_config)
+            .await?
+            .with_restore_mode(),
+    );
     nostr_client.connect().await?;
-    let nostr_contact_processor = Arc::new(NostrContactProcessor::new(
-        nostr_client.clone(),
-        db_context.nostr_contact_store.clone(),
-        config.bitcoin_network(),
-        Some(nostr_client.clone()),
-    ));
+    let nostr_contact_processor = Arc::new(
+        NostrContactProcessor::new(
+            nostr_client.clone(),
+            db_context.nostr_contact_store.clone(),
+            config.bitcoin_network(),
+            Some(nostr_client.clone()),
+        )
+        .with_restore_mode(),
+    );
 
     let bill_processor = Arc::new(BillChainEventProcessor::new(
         db_context.bill_blockchain_store.clone(),

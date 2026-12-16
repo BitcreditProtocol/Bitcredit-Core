@@ -17,7 +17,7 @@ use bcr_ebill_persistence::NostrEventOffsetStoreApi;
 use bcr_ebill_persistence::traits::propagation::{
     ApplicationWaitReason, IncomingChainCandidate, IncomingPropagationStoreApi,
 };
-use futures::{StreamExt, stream};
+use futures::{StreamExt, TryStreamExt, stream};
 use log::{debug, error, info, warn};
 use nostr::event::{Event, EventId, Kind};
 use std::collections::HashSet;
@@ -33,6 +33,7 @@ const INITIAL_DELAY: Duration = Duration::from_secs(1);
 const SCAN_INTERVAL: Duration = Duration::from_secs(5);
 const DUE_BATCH_SIZE: u64 = 16;
 const MAX_CONCURRENT_CANDIDATES: usize = 2;
+const MAX_CONCURRENT_RESTORE_CANDIDATES: usize = 4;
 const ERROR_MESSAGE_LIMIT: usize = 512;
 const RETRY_BASELINE_SECS: u64 = 60;
 /// if we have a verified candidate, but are missing keys - retry with a backoff delay
@@ -1084,13 +1085,17 @@ impl VerifiedChainIngestionApi for IncomingPropagationVerifier {
         }
 
         let enqueued = candidates.len();
+
         // Verify discovered candidates before committing any branch
-        let mut verified = Vec::new();
-        for candidate in candidates {
-            if self.verify_one(candidate.clone()).await? {
-                verified.push(candidate);
-            }
-        }
+        let results = stream::iter(candidates)
+            .map(|candidate| async move {
+                let verified = self.verify_one(candidate.clone()).await?;
+                Ok::<_, Error>(verified.then_some(candidate))
+            })
+            .buffered(MAX_CONCURRENT_RESTORE_CANDIDATES)
+            .try_collect::<Vec<_>>()
+            .await?;
+        let verified = results.into_iter().flatten().collect::<Vec<_>>();
 
         // All verified candidates are eligible for application in the one-shot restore lifecycle
         let mut gap_candidates = Vec::new();
@@ -1866,6 +1871,9 @@ mod tests {
         let third_id = third.id;
         let first_id = first.id;
         let second_id = second.id;
+        let verification_finished = Arc::new(AtomicUsize::new(0));
+        let verified_for_store = verification_finished.clone();
+        let pending_for_store = verification_finished.clone();
 
         let enqueued = Arc::new(AtomicUsize::new(0));
         let enqueued_for_store = enqueued.clone();
@@ -1883,11 +1891,17 @@ mod tests {
         store
             .expect_mark_verified()
             .times(2)
-            .returning(|_, _, _| Ok(()));
+            .returning(move |_, _, _| {
+                verified_for_store.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            });
         store
             .expect_mark_pending_retry()
             .once()
-            .returning(|_, _, _| Ok(()));
+            .returning(move |_, _, _| {
+                pending_for_store.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            });
         store.expect_mark_applied().times(2).returning(|_| Ok(()));
         store
             .expect_wake_application_for_predecessor()
@@ -1908,9 +1922,15 @@ mod tests {
         let applied_for_mock = applied.clone();
 
         let mut application = MockIncomingChainApplicationApi::new();
+        let finished_for_application = verification_finished.clone();
         application
             .expect_preferred_verified_branch()
-            .returning(|_| Ok(Vec::new()));
+            .once()
+            .returning(move |_| {
+                assert_eq!(finished_for_application.load(Ordering::SeqCst), 3,);
+
+                Ok(Vec::new())
+            });
         application
             .expect_apply_verified_chain_event()
             .times(2)

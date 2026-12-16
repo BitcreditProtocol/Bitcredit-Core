@@ -34,7 +34,7 @@ use bcr_ebill_core::{
 };
 use bcr_ebill_persistence::{NostrEventOffset, NostrEventOffsetStoreApi, NostrStoreApi};
 use bitcoin::base58;
-use futures::StreamExt;
+use futures::{StreamExt, stream};
 use log::{debug, error, info, trace, warn};
 use nostr::message::{RelayMessage, SubscriptionId};
 use nostr::nips::nip59::UnwrappedGift;
@@ -74,6 +74,7 @@ const BLOSSOM_SERVER_LIST_KIND: Kind = Kind::Custom(10063);
 const FILE_METADATA_KIND: Kind = Kind::Custom(1063);
 const DM_BACKFILL_LIMIT: usize = 1000;
 const DM_RESTORE_MAX_RECIPIENTS: usize = 128;
+const DM_RESTORE_MAX_CONCURRENT_RELAYS: usize = 5;
 /// DM catch-up
 const DM_CATCHUP_INTERVAL: Duration = Duration::from_secs(5 * 60);
 const DM_CATCHUP_PAGE_SIZE: usize = 256;
@@ -127,6 +128,8 @@ pub struct NostrClient {
     nostr_contact_store: Option<Arc<dyn NostrStoreApi>>, // Keep for backwards compatibility
     nostr_store: Option<Arc<dyn NostrStoreApi>>,
     primary_node_id: NodeId,
+    /// Skip automatic publications and live subscriptions on the temporary restoration client
+    restore_mode: bool,
 }
 
 impl NostrClient {
@@ -179,7 +182,13 @@ impl NostrClient {
             nostr_contact_store: nostr_store.clone(), // Keep for backwards compatibility
             nostr_store,
             primary_node_id,
+            restore_mode: false,
         })
+    }
+
+    pub(crate) fn with_restore_mode(mut self) -> Self {
+        self.restore_mode = true;
+        self
     }
 
     /// Creates a new nostr client with the given config.
@@ -780,19 +789,17 @@ impl TransportClientApi for NostrClient {
     async fn resolve_contact(&self, node_id: &NodeId) -> Result<Option<NostrContactData>> {
         match self.fetch_metadata(node_id.npub()).await? {
             Some(meta) => {
-                let relays = self
-                    .fetch_relay_list(node_id.npub(), self.relays.clone())
-                    .await?;
-                let blossom_servers = self
-                    .fetch_blossom_server_list(node_id.npub(), self.relays.clone())
-                    .await?;
+                let (relays, blossom_servers) = tokio::try_join!(
+                    self.fetch_relay_list(node_id.npub(), self.relays.clone(),),
+                    self.fetch_blossom_server_list(node_id.npub(), self.relays.clone(),),
+                )?;
                 Ok(Some(NostrContactData {
                     metadata: meta,
                     relays,
                     blossom_servers,
                 }))
             }
-            _ => Ok(None),
+            None => Ok(None),
         }
     }
 
@@ -984,6 +991,14 @@ impl TransportClientApi for NostrClient {
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
         {
+            if self.restore_mode {
+                self.client.connect().and_wait(Duration::from_secs(5)).await;
+                debug!(
+                    "Restore mode: skipping automatic relay and Blossom server list publication"
+                );
+                return Ok(());
+            }
+
             self.client.connect().await;
 
             // Publish relay list for ALL identities
@@ -1023,8 +1038,8 @@ impl TransportClientApi for NostrClient {
             .unwrap_or_else(|e| e.into_inner())
             .insert(node_id.clone(), Arc::new(keys.get_nostr_keys()));
 
-        // Subscribe to direct messages for this identity if connected
-        if self.is_connected() {
+        // Subscribe to direct messages for this identity if connected (except in restore-mode)
+        if self.is_connected() && !self.restore_mode {
             let kinds = vec![Kind::GiftWrap];
             debug!("Adding subscription for direct messages to identity: {node_id}");
             self.subscribe(
@@ -2064,12 +2079,25 @@ pub(crate) async fn catch_up_private_for_restore(
         let remaining_budget = DM_RESTORE_MAX_RECIPIENTS - scanned.len();
         for recipient in pending.into_iter().take(remaining_budget) {
             scanned.insert(recipient.clone());
-            stats.merge(
-                catch_up_private_for_recipient(
-                    client, &recipient, &relays, offsets, handlers, lock,
-                )
-                .await,
-            );
+            let recipient_ref = &recipient;
+            let relay_stats = stream::iter(relays.iter().cloned())
+                .map(|relay: url::Url| async move {
+                    catch_up_private_on_relay(
+                        client,
+                        &relay,
+                        recipient_ref,
+                        offsets,
+                        handlers,
+                        lock,
+                    )
+                    .await
+                })
+                .buffer_unordered(DM_RESTORE_MAX_CONCURRENT_RELAYS)
+                .collect::<Vec<_>>()
+                .await;
+            for result in relay_stats {
+                stats.merge(result);
+            }
         }
     }
     info!(
@@ -2406,6 +2434,9 @@ mod tests {
     use super::{NostrClient, NostrConfig, NostrConsumer, prioritized_signers_for_event};
     use super::{PrivatePage, catch_up_private_on_relay_with};
     use crate::handler::NotificationHandlerApi;
+    use crate::nostr::BLOSSOM_SERVER_LIST_KIND;
+    use crate::nostr::catch_up_private_for_restore;
+    use crate::nostr::connected_private_relays;
     use crate::nostr::is_duplicate_response;
     use crate::test_utils::{
         MockContactService, MockFileMetadataProcessor, MockNostrEventOffsetStore, TestEventPayload,
@@ -3818,6 +3849,115 @@ mod tests {
                 (None, 899),
             ],
         );
+    }
+
+    #[tokio::test]
+    async fn restore_mode_skips_automatic_publications() {
+        for restore_mode in [true, false] {
+            let relay = get_mock_relay().await;
+            let url = url::Url::parse(&relay.url().await.to_string()).unwrap();
+            let primary_keys = BcrKeys::new();
+            let company_keys = BcrKeys::new();
+            let primary_id = NodeId::new(primary_keys.pub_key(), bitcoin::Network::Testnet);
+            let company_id = NodeId::new(company_keys.pub_key(), bitcoin::Network::Testnet);
+            let client = NostrClient::new(
+                vec![(primary_id.clone(), primary_keys)],
+                vec![url.clone()],
+                vec![],
+                Duration::from_secs(5),
+                None,
+                1,
+                None,
+            )
+            .await
+            .unwrap();
+
+            let client = if restore_mode {
+                client.with_restore_mode()
+            } else {
+                client
+            };
+            if restore_mode {
+                // actual restoration connection path
+                client.connect().await.unwrap();
+            } else {
+                connect_test_client(&client).await;
+            }
+
+            assert!(client.is_connected());
+            assert!(client.has_connected_relays().await);
+            TransportClientApi::add_identity(&client, company_id.clone(), company_keys)
+                .await
+                .unwrap();
+            assert!(client.has_local_signer(&primary_id));
+            assert!(client.has_local_signer(&company_id));
+            for node_id in [&primary_id, &company_id] {
+                let events = client
+                    .fetch_events(
+                        Filter::new()
+                            .author(node_id.npub())
+                            .kinds(vec![Kind::RelayList, BLOSSOM_SERVER_LIST_KIND]),
+                        None,
+                        Some(vec![url.clone()]),
+                    )
+                    .await
+                    .unwrap();
+                if restore_mode {
+                    assert!(events.is_empty(), "Unexpected publication in restore mode");
+                } else {
+                    assert!(events.iter().any(|e| e.kind == Kind::RelayList));
+                    assert!(events.iter().any(|e| e.kind == BLOSSOM_SERVER_LIST_KIND));
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn private_restore_scans_all_connected_relays() {
+        let relay1 = get_mock_relay().await;
+        let relay2 = get_mock_relay().await;
+        let url1 = url::Url::parse(&relay1.url().await.to_string()).unwrap();
+        let url2 = url::Url::parse(&relay2.url().await.to_string()).unwrap();
+        let keys = BcrKeys::new();
+        let recipient = NodeId::new(keys.pub_key(), bitcoin::Network::Testnet);
+        let client = NostrClient::new(
+            vec![(recipient.clone(), keys)],
+            vec![url1.clone(), url2.clone()],
+            vec![],
+            Duration::from_secs(5),
+            None,
+            1,
+            None,
+        )
+        .await
+        .unwrap()
+        .with_restore_mode();
+        client.connect().await.unwrap();
+        assert_eq!(connected_private_relays(&client).await.unwrap().len(), 2);
+        let scanned_relays = Arc::new(Mutex::new(HashSet::<url::Url>::new()));
+        let observed = scanned_relays.clone();
+        let mut store = MockNostrEventOffsetStore::new();
+        store
+            .expect_get_catchup_until()
+            .times(2)
+            .returning(move |_, _, relay| {
+                observed.lock().unwrap().insert(relay.clone());
+                Ok(None)
+            });
+        store
+            .expect_set_catchup_until()
+            .times(2)
+            .returning(|_, _, _, next| {
+                assert_eq!(next, None);
+                Ok(())
+            });
+        let offsets: Arc<dyn NostrEventOffsetStoreApi> = Arc::new(store);
+        let handlers: Vec<Arc<dyn NotificationHandlerApi>> = vec![];
+        let lock = tokio::sync::Mutex::new(());
+        catch_up_private_for_restore(&client, &offsets, &handlers, &lock)
+            .await
+            .unwrap();
+        assert_eq!(*scanned_relays.lock().unwrap(), HashSet::from([url1, url2]),);
     }
 }
 
