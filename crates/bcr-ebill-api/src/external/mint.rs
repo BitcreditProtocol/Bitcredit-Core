@@ -336,15 +336,11 @@ impl MintClientApi for MintClient {
     ) -> Result<Uuid> {
         let shared_bill = map_shared_bill(bill_to_share);
 
-        let public_key = cdk01::PublicKey::from_hex(requester_keys.get_public_key())
-            .map_err(|_| Error::PubKey)?;
-
-        #[allow(deprecated)]
         let mint_request_id = self
             .client(mint_url)?
-            .enquire_v1(
-                shared_bill.into(),
-                public_key,
+            .enquire(
+                shared_bill,
+                requester_keys.pub_key(),
                 &requester_keys.get_key_pair(),
             )
             .await
