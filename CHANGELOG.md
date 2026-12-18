@@ -40,6 +40,13 @@
     * Bill issuance supports `sat` and `usd`
 * Fix a regression that made restoration slower with the new propagation
     * Optimized restore to process private events in parallel, only handle nostr contacts once and not subscribe during restoration
+* Switch `ebill_flutter_ffi` from a Cargokit Flutter plugin to a Dart build hook (breaking build change, see [Flutter setup](docs/flutter.md), #1050)
+    * Use Flutter 3.50+, iOS 15+ and macOS 13+; local Rust builds need rustup and, on Android, NDK r27+
+    * On iOS and macOS, call `RustLib.init()` without `ExternalLibrary.process()` to load the embedded framework
+    * Remove any explicit `ebill_flutter_ffi` pod declaration; apps keeping CocoaPods should run `pod install` after `flutter pub get`
+    * Opt into precompiled binaries with `use_precompiled_binaries: true` under `hooks: user_defines: ebill_flutter_ffi` in the app's `pubspec.yaml`; `cargokit_options.yaml` and `CARGOKIT_USE_PRECOMPILED_BINARIES` are ignored
+* Publish precompiled binaries as dynamic libraries targeting Android API 24, iOS 15 and macOS 13; earlier `precompiled_*` releases are not reused and `i686-linux-android` is no longer published
+* Keep function names in release builds for crash symbolication (`strip = "debuginfo"`); the Linux x86_64 example bundle grew by about 4.5 MB in testing
 
 # 0.6.3
 
