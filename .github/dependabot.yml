@@ -48,3 +48,18 @@ updates:
       semver-patch-days: 7
     assignees:
       - "zupzup"
+
+  - package-ecosystem: pub
+    directories: ["/","/tool"]
+    groups:
+      dart:
+        patterns: ['*']
+    schedule:
+      interval: weekly
+      time: '08:30'
+      timezone: Europe/Vienna
+    open-pull-requests-limit: 5
+    labels: [dependencies, dart]
+    cooldown:
+      default-days: 7
+    assignees: [zupzup]
