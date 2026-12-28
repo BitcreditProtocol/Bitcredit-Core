@@ -2944,9 +2944,9 @@ dependencies = [
 
 [[package]]
 name = "nostr"
-version = "0.45.10"
+version = "0.45.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61e233a6b2d9fefae074aaf44b9affa77945047a58f0c56c003030015d2f5bf5"
+checksum = "04fa3d29c07d869ab65d64c9765c66491d1c3df56f68adee61abc614d1644dae"
 dependencies = [
  "base64 0.22.1",
  "bech32 0.12.0",
@@ -4573,7 +4573,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
